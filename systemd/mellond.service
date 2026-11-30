@@ -12,6 +12,9 @@ NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict
 PrivateTmp=yes
+# Only the basic pseudo devices (/dev/null, urandom, ...) and uhid.
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
 
 [Install]
 WantedBy=multi-user.target
