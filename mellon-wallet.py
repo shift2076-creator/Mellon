@@ -146,25 +146,46 @@ def with_phone(request: bytes) -> bytes:
                        timeout=20, env=env)
 
 
+NOTIFICATIONS = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                 "org.freedesktop.Notifications")
+
+
 def notify(summary: str, body: str):
-    """Desktop notification, best effort: a failure never blocks the unlock."""
+    """Desktop notification, best effort: a failure never blocks the unlock.
+    Returns its id, or None."""
     try:
-        busctl("call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-               "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
-               "Mellon", "0", "dialog-password", summary, body, "0", "0", "60000")
+        rc, out = busctl("call", *NOTIFICATIONS, "Notify", "susssasa{sv}i",
+                         "Mellon", "0", "dialog-password", summary, body, "0", "0", "60000")
+        kind, number = out.split()
+        return int(number) if rc == 0 and kind == "u" else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def dismiss(note):
+    """Close a notification from notify(), best effort."""
+    if note is None:
+        return
+    try:
+        busctl("call", *NOTIFICATIONS, "CloseNotification", "u", str(note))
     except (OSError, subprocess.SubprocessError):
         pass
 
 
-def phone_unlock(blob: bytes, phone=with_phone, announce=notify) -> bytes:
+def phone_unlock(blob: bytes, phone=with_phone, announce=notify, retract=dismiss) -> bytes:
     """Ask the phone to open the blob; the reply is encrypted to a one-time key."""
     one_time = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     public = one_time.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     code = short_code(public)
     print(f"Touch the sensor if the phone shows request code {code}")
-    announce("Mellon wallet unlock", f"Touch the sensor only if the phone shows code {code}")
-    reply = phone(b"U" + field(blob) + field(public))
+    note = announce("Mellon wallet unlock", f"Touch the sensor only if the phone shows code {code}")
+    try:
+        reply = phone(b"U" + field(blob) + field(public))
+    except SystemExit as stop:
+        if stop.code == PHONE_AWAY:  # busy or unreachable: no prompt matches this code
+            retract(note)
+        raise
     key = one_time.decrypt(reply, OAEP)
     if len(key) != KEY_SIZE:
         sys.exit("STOP: phone returned unexpected data.")

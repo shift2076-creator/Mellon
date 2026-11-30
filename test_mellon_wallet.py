@@ -110,3 +110,34 @@ def test_only_a_busy_phone_is_retried(message, status):
 def test_busy_text_matches_the_app():
     with open("app/src/main/java/app/kotibot/mellon/WalletUnlock.kt") as f:
         assert f'BUSY_REPLY = "{wallet.PHONE_BUSY}"' in f.read()
+
+
+@pytest.mark.parametrize("status, retracted", [
+    (wallet.PHONE_AWAY, [42]),     # busy or away: the code matches no prompt
+    ("STOP: phone said: x", []),   # a prompt may have been shown
+])
+def test_notification_is_closed_only_when_no_prompt_was_shown(status, retracted):
+    closed = []
+
+    def phone(request):
+        raise SystemExit(status)
+
+    with pytest.raises(SystemExit):
+        wallet.phone_unlock(b"blob", phone, lambda s, b: 42, closed.append)
+    assert closed == retracted
+
+
+@pytest.mark.parametrize("result, note", [
+    ((0, "u 42"), 42), ((1, "u 42"), None), ((1, "Call failed: no service"), None), ((0, ""), None),
+])
+def test_notify_returns_the_id_when_there_is_one(monkeypatch, result, note):
+    monkeypatch.setattr(wallet, "busctl", lambda *args: result)
+    assert wallet.notify("s", "b") == note
+
+
+def test_dismiss_closes_by_id_and_ignores_none(monkeypatch):
+    calls = []
+    monkeypatch.setattr(wallet, "busctl", lambda *args: calls.append(args))
+    wallet.dismiss(None)
+    wallet.dismiss(42)
+    assert [c[-3:] for c in calls] == [("CloseNotification", "u", "42")]
