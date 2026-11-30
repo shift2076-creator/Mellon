@@ -9,6 +9,8 @@ EnvironmentFile=-%h/.config/mellon/forward.env
 # adb errors go to the journal; stdout (the forwarded port number) is dropped.
 ExecStart=/bin/sh -c 'while :; do adb wait-for-device forward tcp:8766 localabstract:mellon >/dev/null; adb forward tcp:8767 localabstract:mellon-ctl >/dev/null; sleep 10; done'
 Restart=always
+# No privilege gain through setuid or file capabilities.
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=default.target
