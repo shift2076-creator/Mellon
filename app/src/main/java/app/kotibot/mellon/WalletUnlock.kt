@@ -1,0 +1,191 @@
+package app.kotibot.mellon
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.os.CancellationSignal
+import android.os.Process
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Log
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.RSAKeyGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.OAEPParameterSpec
+import javax.crypto.spec.PSource
+
+private const val TAG = "mellon-wallet"
+private const val ALIAS = "wallet-unlock"
+private const val WALLET_KEY_SIZE = 56
+
+/**
+ * Lets the PC unlock KDE Wallet with a fingerprint. The PC keeps the wallet key
+ * encrypted to a Keystore key that never leaves the phone and needs a fresh
+ * fingerprint per use. Serves @mellon-wallet, for adb connections only.
+ *
+ * Request 'P': show the key code and return the public key.
+ * Request 'U' + blob + one-time PC public key: after the fingerprint, return the
+ * wallet key re-encrypted to the PC key. Fields are 2-byte length + bytes.
+ * Reply: status byte (0 = ok) + one field.
+ */
+internal class WalletUnlockServer(private val activity: Activity, private val arch: AuthArchView) {
+
+    private val ks by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+
+    fun serve() {
+        try {
+            LocalServerSocket("mellon-wallet").use { server ->
+                while (true) {
+                    val client = server.accept()
+                    try {
+                        client.use(::answer)
+                    } catch (e: IOException) {
+                        Log.d(TAG, "client went away; still serving", e)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "server stopped", e)
+        }
+    }
+
+    private fun answer(client: LocalSocket) {
+        val uid = client.peerCredentials.uid
+        if (uid != Process.SHELL_UID && uid != Process.ROOT_UID) {
+            Log.w(TAG, "rejected uid $uid")
+            return
+        }
+        client.soTimeout = 5_000
+        val input = DataInputStream(client.inputStream)
+        var ok = false
+        val body = try {
+            when (input.readUnsignedByte().toChar()) {
+                'P' -> publicKey().also { showKeyCode(shortCode(it)) }.also { ok = true }
+                'U' -> {
+                    val blob = input.readField()
+                    val replyKey = input.readField()
+                    unlock(blob, replyKey).also { ok = true }
+                }
+                else -> "unknown request".encodeToByteArray()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "request failed", e)
+            (e.message ?: e.javaClass.simpleName).encodeToByteArray()
+        }
+        DataOutputStream(client.outputStream).run {
+            writeByte(if (ok) 0 else 1)
+            writeShort(body.size)
+            write(body)
+            flush()
+        }
+    }
+
+    private fun DataInputStream.readField(): ByteArray {
+        val size = readUnsignedShort()
+        if (size > 1024) throw IOException("field too large")
+        return ByteArray(size).also(::readFully)
+    }
+
+    private fun publicKey(): ByteArray {
+        if (!ks.containsAlias(ALIAS)) {
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").run {
+                initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT)
+                    .setAlgorithmParameterSpec(RSAKeyGenParameterSpec(3072, RSAKeyGenParameterSpec.F4))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+                    .setUserAuthenticationRequired(true)
+                    .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                    .build())
+                generateKeyPair()
+            }
+        }
+        return ks.getCertificate(ALIAS).publicKey.encoded
+    }
+
+    private fun showKeyCode(code: String) = activity.runOnUiThread {
+        AlertDialog.Builder(activity)
+            .setTitle("Wallet key code")
+            .setMessage(code)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun unlock(blob: ByteArray, replyKey: ByteArray): ByteArray {
+        val cipher = oaep(Cipher.DECRYPT_MODE, ks.getKey(ALIAS, null) as? PrivateKey
+            ?: throw IllegalStateException("no wallet key on phone; enroll again"))
+        val walletKey = fingerprint(cipher, shortCode(replyKey)).doFinal(blob)
+        try {
+            check(walletKey.size == WALLET_KEY_SIZE) { "unexpected data" }
+            val pc = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(replyKey))
+            return oaep(Cipher.ENCRYPT_MODE, pc).doFinal(walletKey)
+        } finally {
+            walletKey.fill(0)
+        }
+    }
+
+    /** Blocks the server thread until the finger is accepted. */
+    private fun fingerprint(cipher: Cipher, code: String): Cipher {
+        val finished = CountDownLatch(1)
+        val cancel = CancellationSignal()
+        var unlocked: Cipher? = null
+        var reason = "timed out"
+        activity.runOnUiThread {
+            arch.show()
+            fun refuse(why: CharSequence) {
+                reason = why.toString()
+                arch.fail()
+                finished.countDown()
+            }
+            BiometricPrompt.Builder(activity)
+                .setTitle("Unlock KDE Wallet")
+                .setSubtitle("Request code $code")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButton("Cancel", activity.mainExecutor) { _, _ -> refuse("cancelled") }
+                .build()
+                .authenticate(BiometricPrompt.CryptoObject(cipher), cancel, activity.mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            unlocked = result.cryptoObject?.cipher
+                            arch.flare()
+                            finished.countDown()
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
+                            refuse(errString)
+                    })
+        }
+        if (!finished.await(60, TimeUnit.SECONDS)) {
+            activity.runOnUiThread {
+                cancel.cancel()
+                arch.fail()
+            }
+        }
+        return unlocked ?: throw IllegalStateException(reason)
+    }
+
+    // MGF1 stays SHA-1: it is what Android Keystore authorises by default.
+    private fun oaep(mode: Int, key: java.security.Key): Cipher =
+        Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").apply {
+            init(mode, key, OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1,
+                PSource.PSpecified.DEFAULT))
+        }
+}
+
+/** First 8 hex digits of SHA-256, so a person can compare phone and PC. */
+internal fun shortCode(data: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(data).copyOf(4)
+        .toHexString().uppercase().chunked(4).joinToString(" ")

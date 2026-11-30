@@ -1,5 +1,12 @@
 build/
-mellon.apk
-mellon.apk.idsig
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+*.jks
+*.keystore
+*.apk
+*.apk.idsig
 __pycache__/
 .pytest_cache/
