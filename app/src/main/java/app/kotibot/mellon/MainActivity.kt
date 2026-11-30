@@ -199,6 +199,7 @@ class MainActivity : Activity() {
     private fun prompt(s: Signature?, mine: ByteArray, cs: CancellationSignal) {
         Log.i("mellon", "showing fingerprint prompt")
         arch.show()
+        vibratePrompt()
         val cb = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 done(mine, 1, result.cryptoObject?.signature) // null when registering

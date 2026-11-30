@@ -123,6 +123,7 @@ internal class WalletUnlockServer(
         var reason = "timed out"
         activity.runOnUiThread {
             arch.show()
+            activity.vibratePrompt()
             fun refuse(why: CharSequence) {
                 reason = why.toString()
                 arch.fail()
