@@ -77,6 +77,8 @@ install -Dm 644 systemd/mellon-ctl.service ~/.config/systemd/user/mellon-ctl.ser
 systemctl --user daemon-reload && systemctl --user enable --now mellon-ctl
 ```
 
+With more than one Android device attached, `adb` cannot choose one and the forwards fail. Pin the phone: find its serial with `adb devices`, put `ANDROID_SERIAL=<serial>` in `~/.config/mellon/forward.env` (kept out of the repo), then `systemctl --user restart mellon-forward`. Errors: `journalctl --user -u mellon-forward`.
+
 The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`, reinstall it and `sudo systemctl restart mellond`.
 
 ## Troubleshooting

@@ -4,7 +4,10 @@ Description=Keep the adb forwards to the Mellon phone app alive
 [Service]
 # adb often lives in ~/platform-tools, which user services do not have on PATH
 Environment=PATH=%h/platform-tools:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/sh -c 'while :; do adb wait-for-device forward tcp:8766 localabstract:mellon >/dev/null 2>&1; adb forward tcp:8767 localabstract:mellon-ctl >/dev/null 2>&1; sleep 10; done'
+# Optional: ANDROID_SERIAL=<serial from `adb devices`> pins the phone if other Android devices attach.
+EnvironmentFile=-%h/.config/mellon/forward.env
+# adb errors go to the journal; stdout (the forwarded port number) is dropped.
+ExecStart=/bin/sh -c 'while :; do adb wait-for-device forward tcp:8766 localabstract:mellon >/dev/null; adb forward tcp:8767 localabstract:mellon-ctl >/dev/null; sleep 10; done'
 Restart=always
 
 [Install]
