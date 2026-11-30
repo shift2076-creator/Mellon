@@ -23,5 +23,5 @@ class PromptVibrationTest {
     }
 
     @Test
-    fun rollIsShort() = assertTrue(ROLL_TIMINGS.sum() < 700)
+    fun rollIsShort() = assertTrue(ROLL_TIMINGS.sum() < 1000)
 }

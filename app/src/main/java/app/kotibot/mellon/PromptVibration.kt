@@ -11,8 +11,8 @@ import android.os.VibratorManager
  * control but no frequency control, so the sweep is made from rhythm and strength.
  * Entries alternate pulse and gap (amplitude 0); times are in milliseconds.
  */
-internal val ROLL_TIMINGS = longArrayOf(55, 65, 45, 50, 36, 38, 30, 28, 25, 20, 22, 14, 20, 10, 90)
-internal val ROLL_AMPLITUDES = intArrayOf(60, 0, 85, 0, 110, 0, 140, 0, 170, 0, 200, 0, 230, 0, 255)
+internal val ROLL_TIMINGS = longArrayOf(90, 70, 80, 55, 70, 45, 60, 35, 55, 28, 50, 22, 50, 18, 180)
+internal val ROLL_AMPLITUDES = intArrayOf(150, 0, 165, 0, 180, 0, 195, 0, 210, 0, 225, 0, 240, 0, 255)
 
 private const val NO_REPEAT = -1
 
