@@ -336,3 +336,60 @@ def test_get_assertion_waits_for_the_fingerprint():
     c.sleep = lambda s: None
     data, kas = run(c, out, ga())
     assert data[0] == 0 and kas == 2
+
+
+# --- the host can still talk while CTAP2 waits for a fingerprint -------------
+
+
+def waiting_rig(*host_packets):
+    """A CTAP2 request whose phone never answers; the host sends these, one per poll."""
+    ph = Phone(waits=10 ** 9)
+    c, out = ctap2_rig(ph)
+    queue = list(host_packets)
+    c.poll = lambda seconds: queue.pop(0) if queue else None
+    t = [0]
+    c.clock = lambda: t.__setitem__(0, t[0] + 1) or t[0]  # times out if nothing else ends it
+    for p in frames(1, 0x10, mc()):
+        c.packet(p)
+    replies = [(struct.unpack(">I", p[:4])[0], p[4] & 0x7F, p[7:7 + p[6]])
+               for p in out if p[4] & 0x80]
+    return c, ph, [r for r in replies if r[1] != 0x3B]
+
+
+def test_cancel_ends_the_wait():
+    _, ph, replies = waiting_rig(None, init_pkt(1, 0x11, b""))
+    assert replies == [(1, 0x10, b"\x2d")]  # KEEPALIVE_CANCEL
+    assert len(ph.apdus) == 2
+
+
+def test_another_channel_is_told_busy_and_its_cancel_is_ignored():
+    _, _, replies = waiting_rig(init_pkt(2, 0x11, b""), init_pkt(2, 0x10, b"\x04"))
+    assert replies == [(2, 0x3F, b"\x06"), (1, 0x10, b"\x2f")]
+
+
+def test_another_client_can_open_a_channel_during_a_wait():
+    _, _, replies = waiting_rig(init_pkt(BCAST, 0x06, b"12345678"), init_pkt(1, 0x11, b""))
+    assert [r[:2] for r in replies] == [(BCAST, 0x06), (1, 0x10)]
+
+
+def test_init_on_the_waiting_channel_abandons_the_request():
+    c, ph, replies = waiting_rig(init_pkt(1, 0x06, b"12345678"))
+    assert [r[:2] for r in replies] == [(1, 0x06)]
+    assert len(ph.apdus) == 1
+
+
+def test_read_report_times_out_and_unwraps_output_events():
+    import os
+
+    import mellond
+
+    r, w = os.pipe()
+    try:
+        assert mellond.read_report(r, 0.01) is None
+        data = bytes(range(64))
+        ev = struct.pack("<I", 6) + (b"\0" + data).ljust(4096, b"\0") + struct.pack("<H", 65)
+        os.write(w, ev.ljust(mellond.UHID_SIZE, b"\0"))
+        assert mellond.read_report(r, 1) == data
+    finally:
+        os.close(r)
+        os.close(w)

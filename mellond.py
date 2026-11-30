@@ -6,6 +6,7 @@ Stdlib only. The phone speaks 2-byte big-endian length + raw U2F APDU over TCP
 """
 import hashlib
 import os
+import select
 import socket
 import struct
 import sys
@@ -114,6 +115,10 @@ class Fail(Exception):
         self.code = code
 
 
+class Abandoned(Exception):
+    """The host restarted the channel: send nothing more for the old request."""
+
+
 def field(req, key, typ, need=False):
     v = req.get(key)
     if v is None:
@@ -142,6 +147,7 @@ class Ctap:
     def __init__(self, send, forward, ctap2=False):
         self.send, self.forward, self.ctap2 = send, forward, ctap2
         self.sleep, self.clock = time.sleep, time.monotonic
+        self.poll = self.idle  # poll(seconds) -> a report from the host, or None
         self.cid_next = 1
         self.rx = None  # [cid, cmd, total, data, seq]
 
@@ -170,6 +176,25 @@ class Ctap:
             self.rx = None
             self.dispatch(cid, cmd, data)
 
+    def idle(self, seconds):
+        self.sleep(seconds)
+
+    def pause(self, cid, seconds):
+        """Wait between polls of the phone, still answering the host: CANCEL or
+        INIT on this channel ends the request, other channels are told we are busy."""
+        p = self.poll(seconds)
+        if p is None or not p[4] & 0x80:
+            return
+        other, cmd = struct.unpack(">I", p[:4])[0], p[4] & 0x7F
+        if other == cid and cmd == CANCEL:
+            raise Fail(0x2D)  # KEEPALIVE_CANCEL
+        if cmd == INIT:
+            self.dispatch(other, INIT, p[7:15])
+            if other == cid:
+                raise Abandoned
+        elif cmd != CANCEL:
+            self.reply(other, ERROR, b"\x06")  # channel busy
+
     def dispatch(self, cid, cmd, data):
         if cmd == INIT:
             new = cid
@@ -190,9 +215,12 @@ class Ctap:
                     print("phone error:", e, file=sys.stderr, flush=True)
                 self.reply(cid, ERROR, b"\x7f")  # phone unreachable
         elif cmd == CBOR and self.ctap2:
-            self.reply(cid, CBOR, self.cbor(cid, data))
+            try:
+                self.reply(cid, CBOR, self.cbor(cid, data))
+            except Abandoned:
+                pass
         elif cmd == CANCEL and self.ctap2:
-            pass  # nothing to cancel: requests are answered one at a time
+            pass  # nothing is waiting; a cancel during a wait is handled in pause()
         else:
             self.reply(cid, ERROR, b"\x01")  # invalid command
 
@@ -235,7 +263,7 @@ class Ctap:
             if self.clock() > end:
                 raise Fail(0x2F)  # USER_ACTION_TIMEOUT
             self.reply(cid, KEEPALIVE, b"\x02")  # UPNEEDED
-            self.sleep(0.2)
+            self.pause(cid, 0.2)
 
     def owns(self, cid, app, kid):
         """True if the phone made key handle kid for this rpIdHash (check-only
@@ -328,6 +356,24 @@ def phone(apdu):
     return body
 
 
+def report(ev):
+    """The 64-byte host report inside a UHID_OUTPUT event."""
+    size = struct.unpack("<H", ev[4100:4102])[0]
+    data = ev[4:4 + size]
+    return data[1:65] if size == 65 else data[:64]
+
+
+def read_report(fd, seconds=None):
+    """The next host report, or None if none arrives in time (or another event does)."""
+    if seconds is not None and not select.select([fd], [], [], seconds)[0]:
+        return None
+    ev = os.read(fd, UHID_SIZE)
+    kind = struct.unpack("<I", ev[:4])[0]
+    if kind == 3:  # UHID_STOP
+        raise SystemExit
+    return report(ev) if kind == 6 else None  # UHID_OUTPUT
+
+
 def main():
     fd = os.open("/dev/uhid", os.O_RDWR)
 
@@ -339,15 +385,11 @@ def main():
         "<I128s64s64sHHIIII4096s", 11, b"Mellon", b"", b"", len(RDESC),
         3, 0x1209, 0x0001, 0, 0, RDESC))
     ctap = Ctap(send, phone, CTAP2)
+    ctap.poll = lambda seconds: read_report(fd, seconds)
     while True:
-        ev = os.read(fd, UHID_SIZE)
-        kind = struct.unpack("<I", ev[:4])[0]
-        if kind == 6:  # UHID_OUTPUT
-            size = struct.unpack("<H", ev[4100:4102])[0]
-            data = ev[4:4 + size]
-            ctap.packet(data[1:65] if size == 65 else data[:64])
-        elif kind == 3:  # UHID_STOP
-            return
+        data = read_report(fd)
+        if data is not None:
+            ctap.packet(data)
 
 
 if __name__ == "__main__":
