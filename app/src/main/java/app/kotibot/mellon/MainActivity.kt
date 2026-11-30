@@ -67,7 +67,10 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         apduSocket.detach(apdus)
         walletSocket.detach(wallet)
-        synchronized(lock) { cancel?.cancel() }
+        synchronized(lock) {
+            cancel?.cancel()
+            PromptTurn.shared.release(lock) // its callback may never reach this instance
+        }
         super.onDestroy()
     }
 
@@ -177,12 +180,19 @@ class MainActivity : Activity() {
                     return state
                 }
             }
+            // A wallet prompt is open: keep answering "waiting", so the host asks again.
+            if (!PromptTurn.shared.tryTake(lock)) return 0
             // Start the Keystore operation once per prompt: hosts poll every ~100 ms,
             // and Keystore prunes old operations, which would invalidate this one.
-            val s: Signature? = alias?.let { a ->
-                Signature.getInstance("SHA256withECDSA").apply {
-                    initSign(ks.getKey(a, null) as PrivateKey)
+            val s: Signature? = try {
+                alias?.let { a ->
+                    Signature.getInstance("SHA256withECDSA").apply {
+                        initSign(ks.getKey(a, null) as PrivateKey)
+                    }
                 }
+            } catch (e: Exception) {
+                PromptTurn.shared.release(lock) // no prompt will open
+                throw e
             }
             cancel?.cancel()
             val mine = req.copyOf()
@@ -230,6 +240,7 @@ class MainActivity : Activity() {
             if (pending === mine) { // ignore callbacks from superseded prompts
                 state = st
                 approved = s
+                PromptTurn.shared.release(lock)
                 if (st == 1) arch.flare() else arch.fail() // always on the UI thread (main executor)
             }
         }

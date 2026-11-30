@@ -12,7 +12,8 @@ COLLECTION = "/org/freedesktop/secrets/collection/kdewallet"
 SERVICE = "org.freedesktop.secrets"
 KEY_SIZE = SALT_SIZE = 56
 ITERATIONS = 50000  # parameters from kwallet-pam pam_kwallet.c
-PHONE_AWAY = 75  # exit status: phone not reachable, worth retrying
+PHONE_AWAY = 75  # exit status: phone not reachable or busy, worth retrying
+PHONE_BUSY = "busy: another fingerprint prompt is open"  # BUSY_REPLY in the app
 OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA256(), label=None)
 
 
@@ -106,6 +107,8 @@ def exchange(port: int, request: bytes) -> bytes:
     except OSError as e:
         phone_away(f"phone connection failed: {e}")
     if status:
+        if body.decode(errors="replace") == PHONE_BUSY:
+            phone_away(PHONE_BUSY)  # retry after the other prompt, do not give up
         sys.exit(f"STOP: phone said: {body.decode(errors='replace')}")
     return body
 

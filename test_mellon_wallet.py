@@ -1,5 +1,8 @@
 import importlib.util
+import socket
+import struct
 import subprocess
+import threading
 
 import pytest
 
@@ -77,3 +80,33 @@ def test_a_failed_notification_is_ignored(monkeypatch, error):
 
     monkeypatch.setattr(wallet, "busctl", broken)
     wallet.notify("s", "b")
+
+
+@pytest.mark.parametrize("message, status", [
+    (wallet.PHONE_BUSY, wallet.PHONE_AWAY),  # watch retries
+    ("cancelled", None),                     # watch stays quiet
+])
+def test_only_a_busy_phone_is_retried(message, status):
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+
+    def phone():
+        with server, server.accept()[0] as client:
+            client.recv(64)
+            client.sendall(struct.pack(">BH", 1, len(message)) + message.encode())
+
+    thread = threading.Thread(target=phone, daemon=True)
+    thread.start()
+    with pytest.raises(SystemExit) as stop:
+        wallet.exchange(server.getsockname()[1], b"U")
+    thread.join(5)
+    if status:
+        assert stop.value.code == status
+    else:
+        assert "phone said: cancelled" in stop.value.code
+
+
+def test_busy_text_matches_the_app():
+    with open("app/src/main/java/app/kotibot/mellon/WalletUnlock.kt") as f:
+        assert f'BUSY_REPLY = "{wallet.PHONE_BUSY}"' in f.read()

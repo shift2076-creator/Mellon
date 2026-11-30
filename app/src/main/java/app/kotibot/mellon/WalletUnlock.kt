@@ -30,6 +30,12 @@ private const val TAG = "mellon-wallet"
 private const val ALIAS = "wallet-unlock"
 private const val WALLET_KEY_SIZE = 56
 
+// Short, so the wait plus the 60 s prompt stays inside the PC's 75 s socket timeout.
+private const val TURN_WAIT_MS = 10_000L
+
+/** mellon-wallet.py matches this text and retries later (PHONE_BUSY). */
+internal const val BUSY_REPLY = "busy: another fingerprint prompt is open"
+
 /**
  * Lets the PC unlock KDE Wallet with a fingerprint. The PC keeps the wallet key
  * encrypted to a Keystore key that never leaves the phone and needs a fresh
@@ -103,6 +109,15 @@ internal class WalletUnlockServer(
     }
 
     private fun unlock(blob: ByteArray, replyKey: ByteArray): ByteArray {
+        check(PromptTurn.shared.take(this, TURN_WAIT_MS)) { BUSY_REPLY }
+        return try {
+            unlockInTurn(blob, replyKey)
+        } finally {
+            PromptTurn.shared.release(this)
+        }
+    }
+
+    private fun unlockInTurn(blob: ByteArray, replyKey: ByteArray): ByteArray {
         val cipher = oaep(Cipher.DECRYPT_MODE, ks.getKey(ALIAS, null) as? PrivateKey
             ?: throw IllegalStateException("no wallet key on phone; enroll again"))
         val walletKey = fingerprint(cipher, shortCode(replyKey)).doFinal(blob)
