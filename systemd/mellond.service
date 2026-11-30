@@ -19,6 +19,8 @@ DevicePolicy=closed
 DeviceAllow=/dev/uhid rw
 # It only connects to the adb forward over TCP.
 RestrictAddressFamilies=AF_INET AF_INET6
+# No module loading by the daemon (the "+" modprobe above is exempt).
+ProtectKernelModules=yes
 
 [Install]
 WantedBy=multi-user.target
