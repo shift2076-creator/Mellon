@@ -12,6 +12,8 @@ NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # No writable-and-executable memory.
 MemoryDenyWriteExecute=yes
+# System calls limited to the usual service set.
+SystemCallFilter=@system-service
 
 [Install]
 WantedBy=default.target
