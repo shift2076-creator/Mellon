@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 WALLET_DIR = os.path.expanduser("~/.local/share/kwalletd")
 CONFIG = os.path.expanduser("~/.config/mellon/wallet.json")
+FORWARD_ENV = os.path.expanduser("~/.config/mellon/forward.env")  # shared with mellon-forward
 COLLECTION = "/org/freedesktop/secrets/collection/kdewallet"
 SERVICE = "org.freedesktop.secrets"
 KEY_SIZE = SALT_SIZE = 56
@@ -109,17 +110,37 @@ def exchange(port: int, request: bytes) -> bytes:
     return body
 
 
+def adb_env() -> dict:
+    """The environment for adb, with the phone pinned by forward.env if not already set."""
+    env = dict(os.environ)
+    if "ANDROID_SERIAL" in env:
+        return env
+    try:
+        with open(FORWARD_ENV) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        name, sep, value = line.strip().partition("=")
+        value = value.strip().strip("\"'")
+        if sep and name == "ANDROID_SERIAL" and value:
+            env[name] = value  # as in systemd, the last assignment wins
+    return env
+
+
 def with_phone(request: bytes) -> bytes:
     adb = shutil.which("adb") or os.path.expanduser("~/platform-tools/adb")
+    env = adb_env()
     p = subprocess.run([adb, "forward", "tcp:0", "localabstract:mellon-wallet"],
-                       capture_output=True, text=True, timeout=20)
+                       capture_output=True, text=True, timeout=20, env=env)
     if p.returncode:
         phone_away(f"adb forward failed: {p.stderr.strip()}")
     port = int(p.stdout.strip())
     try:
         return exchange(port, request)
     finally:
-        subprocess.run([adb, "forward", "--remove", f"tcp:{port}"], capture_output=True, timeout=20)
+        subprocess.run([adb, "forward", "--remove", f"tcp:{port}"], capture_output=True,
+                       timeout=20, env=env)
 
 
 def phone_unlock(blob: bytes, phone=with_phone) -> bytes:
