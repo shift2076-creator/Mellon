@@ -8,18 +8,18 @@ phone app (Keystore + fingerprint) <- adb forward -> mellond (virtual U2F key vi
 
 - `mellon-ctl.py`: ~175-line stdlib user daemon for PC controls from the phone (below).
 - `mellond.py`: stdlib daemon. Env: `MELLON_PORT` (default 8765), `MELLON_DEBUG=1`, `MELLON_CTAP2=1` (WebAuthn, off by default; see below).
-- `app/`: one-file Android app (~20 KB). One Keystore key per credential; a fresh strong fingerprint per signature.
-- `build.sh`: builds `mellon.apk` from the Android SDK build-tools only (needs `ANDROID_HOME`, JDK 17+, python3). Debug-signed.
+- `app/`: native Kotlin Android app (`app.kotibot.mellon`, Android 15+). One Keystore key per credential; a fresh strong fingerprint per signature.
+- Gradle project at the repo root; open it in Android Studio or build from the command line (below). Icons marked in their XML are Font Awesome Free (CC BY 4.0).
 - `systemd/`: units to run the daemon and the adb forward at boot.
 
 Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default, so no PIN and no LUKS unlock; WebAuthn for websites is opt-in (below).
 
 ## Use
 
-1. Build and install: `./build.sh && adb install -r mellon.apk`. Enroll a fingerprint on the phone first.
+1. Build and install: `./gradlew :app:installDebug` (needs the Android SDK). Enroll a fingerprint on the phone first.
 2. Open the app and keep it in the foreground (screen on). Reopen it after every reinstall.
    While the fingerprint prompt is open a glowing white arch frames the screen (dim and pulsing while it waits, a full flare when the
-   finger is accepted, a short flicker on cancel or error). The system dialog itself cannot be restyled, so `Arch.java` draws this in the
+   finger is accepted, a short flicker on cancel or error). The system dialog itself cannot be restyled, so `AuthArchView.kt` draws this in the
    app's own window behind it.
 3. `adb forward tcp:8766 localabstract:mellon`
 4. `sudo env MELLON_PORT=8766 python3 mellond.py`
