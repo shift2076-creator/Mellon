@@ -1,5 +1,6 @@
 package app.kotibot.mellon
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PcProtocolTest {
+    @Test
+    fun hello() {
+        val auth = parseHello("AUTH " + "0f".repeat(32))
+        assertArrayEquals(ByteArray(32) { 0x0f }, (auth as Hello.Auth).nonce)
+        assertEquals(Hello.KeyRequest, parseHello("KEY"))
+        assertNull(parseHello("AUTH " + "0f".repeat(31)))
+        assertNull(parseHello("AUTH " + "zz".repeat(32)))
+        assertNull(parseHello("SHUTDOWN"))
+    }
+
+    @Test
+    fun linkMessageIsLabelled() {
+        assertArrayEquals(
+            "mellon-ctl-v1".encodeToByteArray() + byteArrayOf(0, 7),
+            linkMessage(byteArrayOf(7)),
+        )
+    }
+
     @Test
     fun track() {
         assertEquals(

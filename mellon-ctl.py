@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """mellon-ctl: PC volume, mic and power/session controls driven from the phone.
 
-Stdlib only; runs as a user service (it needs your PipeWire and Plasma session
+Needs the Python `cryptography` package; runs as a user service (it needs your PipeWire and Plasma session
 buses, so not as root). It connects to the phone app through
-`adb forward tcp:8767 localabstract:mellon-ctl` and reads one command per line:
+`adb forward tcp:8767 localabstract:mellon-ctl`. It first sends `AUTH <random nonce>` and accepts
+nothing until the phone returns a signature made with the key pinned by `mellon-ctl.py enroll`.
+Then it reads one command per line:
 
     VOL <0-100> | VOL MUTE | MIC <0-100> | MIC MUTE | GET
     LOCK | SLEEP | LOGOFF | REBOOT | SHUTDOWN
@@ -16,14 +18,24 @@ power commands answer `OK` or `ERR`; NOW and MEDIA answer
 (browser, Spotify, VLC, ...) that is playing a titled track, else the best other one; STATS answers
 `G<TAB>{json}` with the PC's load for the phone's ring graphs (see stats()); anything else answers `ERR`.
 """
+import base64
+import hashlib
 import json
 import os
 import re
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
 PORT = int(os.environ.get("MELLON_CTL_PORT", "8767"))
+KEY_FILE = os.path.expanduser("~/.config/mellon/ctl-phone.pub")
+LABEL = b"mellon-ctl-v1\0"  # must match linkMessage() in the app
 SINK, SOURCE = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
 KDE_SHUTDOWN = ["busctl", "--user", "call", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown"]
 ACTIONS = {
@@ -318,9 +330,94 @@ def handle(line):
     return "ERR"
 
 
-def serve(sock):
-    """Answer commands on one phone connection until it closes."""
+def reply_data(f, tag):
+    """The bytes of a `<tag> <base64>` line from the phone, or None."""
+    line = f.readline(512)
+    if not line.startswith(tag + " ") or not line.endswith("\n"):
+        return None
+    try:
+        return base64.b64decode(line[len(tag) + 1:-1], validate=True)
+    except ValueError:
+        return None
+
+
+def authenticate(f, key):
+    """True if the other end signs a fresh nonce with the enrolled phone's key."""
+    nonce = os.urandom(32)
+    f.write(f"AUTH {nonce.hex()}\n")
+    f.flush()
+    sig = reply_data(f, "A")
+    if sig is None:
+        return False  # usually just the app not running: adb closes the connection
+    try:
+        key.verify(sig, LABEL + nonce, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        print("refused: signature does not match the enrolled phone (re-enroll if the app "
+              "was reinstalled)", file=sys.stderr, flush=True)
+        return False
+    return True
+
+
+def parse_key(der):
+    """A P-256 public key from DER, or ValueError."""
+    key = serialization.load_der_public_key(der)
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise ValueError("not a P-256 public key")
+    return key
+
+
+def load_key():
+    """The enrolled phone's public key, or None."""
+    try:
+        with open(KEY_FILE, "rb") as f:
+            return parse_key(base64.b64decode(f.read().strip(), validate=True))
+    except (OSError, ValueError):
+        return None
+
+
+def save_key(der):
+    folder = os.path.dirname(KEY_FILE)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder)  # created mode 600
+    with os.fdopen(fd, "wb") as f:
+        f.write(base64.b64encode(der) + b"\n")
+    os.replace(tmp, KEY_FILE)
+
+
+def short_code(data):
+    h = hashlib.sha256(data).hexdigest()[:8].upper()
+    return f"{h[:4]} {h[4:]}"
+
+
+def enroll(ask=input):
+    """Pin the phone's link key, after the owner compares the code on both screens."""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=10) as s:
+            f = s.makefile("rw", newline="\n")
+            f.write("KEY\n")
+            f.flush()
+            der = reply_data(f, "K")
+    except OSError as e:
+        sys.exit(f"STOP: {e}")
+    if der is None:
+        sys.exit("STOP: no key from the phone. Is Mellon open on screen and the forward up?")
+    try:
+        parse_key(der)
+    except ValueError as e:
+        sys.exit(f"STOP: {e}")
+    if ask(f"Phone should show link key code {short_code(der)}. Same? Type yes: ") != "yes":
+        sys.exit("Cancelled. Nothing was saved.")
+    save_key(der)
+    print(f"Enrolled. Saved the phone's public key to {KEY_FILE}")
+
+
+def serve(sock, key):
+    """Authenticate the phone, then answer commands until the connection closes."""
     f = sock.makefile("rw", newline="\n")
+    sock.settimeout(10)
+    if not authenticate(f, key):
+        return
+    sock.settimeout(None)
     while True:
         line = f.readline(64)
         if not line.endswith("\n"):  # EOF, or a line too long to be ours
@@ -329,16 +426,27 @@ def serve(sock):
         f.flush()
 
 
-def main():
+def main(argv):
+    if argv[1:] == ["enroll"]:
+        enroll()
+        return
+    if argv[1:]:
+        sys.exit("usage: mellon-ctl.py [enroll]")
+    warned = False
     while True:  # the phone app or adb may come and go; just keep retrying
-        try:
-            with socket.create_connection(("127.0.0.1", PORT), timeout=3) as s:
-                s.settimeout(None)
-                serve(s)
-        except OSError:
-            pass
+        key = load_key()  # re-read, so enrolling needs no restart
+        if key is None:
+            if not warned:
+                print("not enrolled; run: mellon-ctl.py enroll", file=sys.stderr, flush=True)
+                warned = True
+        else:
+            try:
+                with socket.create_connection(("127.0.0.1", PORT), timeout=3) as s:
+                    serve(s, key)
+            except OSError:
+                pass
         time.sleep(3)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv)

@@ -1,6 +1,7 @@
 package app.kotibot.mellon
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.res.Configuration
 import android.graphics.Color
 import android.view.View
@@ -53,6 +54,14 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
             is PcMessage.Levels -> volume.show(message)
             PcMessage.Failed -> Toast.makeText(activity, "PC: command failed", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    override fun onKeyRequested(code: String) {
+        AlertDialog.Builder(activity)
+            .setTitle("PC link key code")
+            .setMessage(code)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun arrange(configuration: Configuration) {

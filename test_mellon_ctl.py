@@ -1,10 +1,14 @@
+import base64
 import importlib.util
 import json
+import os
 import socket
 import subprocess
 import threading
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 spec = importlib.util.spec_from_file_location("ctl", "mellon-ctl.py")
 ctl = importlib.util.module_from_spec(spec)
@@ -67,11 +71,41 @@ def test_missing_wpctl_yields_zero_state(monkeypatch):
     assert ctl.state() == "S 0 0 0 0"
 
 
-def test_serve_answers_and_stops_on_eof(calls):
+PHONE = ec.generate_private_key(ec.SECP256R1())
+
+
+def der(private):
+    return private.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def start_serve():
+    """serve() on one end of a socket pair; returns (thread, phone socket, phone file)."""
     a, b = socket.socketpair()
-    t = threading.Thread(target=ctl.serve, args=(a,))
+    b.settimeout(5)  # a broken handshake fails the test instead of hanging it
+
+    def target():
+        with a:
+            ctl.serve(a, PHONE.public_key())
+
+    t = threading.Thread(target=target, daemon=True)
     t.start()
-    f = b.makefile("rw", newline="\n")
+    return t, b, b.makefile("rw", newline="\n")
+
+
+def answer(f, signer=PHONE, label=b"mellon-ctl-v1\0", nonce=None):
+    """What the phone does with `AUTH <hex>`."""
+    word, hexed = f.readline().split()
+    assert word == "AUTH" and len(hexed) == 64
+    sig = signer.sign(label + (nonce or bytes.fromhex(hexed)), ec.ECDSA(hashes.SHA256()))
+    f.write("A " + base64.b64encode(sig).decode() + "\n")
+    f.flush()
+    return hexed
+
+
+def test_serve_answers_after_auth_and_stops_on_eof(calls):
+    t, b, f = start_serve()
+    answer(f)
     f.write("GET\n"); f.flush()
     assert f.readline().startswith("S ")
     f.write("BOGUS\n"); f.flush()
@@ -82,13 +116,57 @@ def test_serve_answers_and_stops_on_eof(calls):
 
 
 def test_serve_drops_overlong_line(calls):
-    a, b = socket.socketpair()
-    t = threading.Thread(target=ctl.serve, args=(a,))
-    t.start()
+    t, b, f = start_serve()
+    answer(f)
     b.sendall(b"X" * 200)
     t.join(2)
     assert not t.is_alive()
     assert calls == []
+
+
+@pytest.mark.parametrize("reply", [
+    {"signer": ec.generate_private_key(ec.SECP256R1())},  # another app's key
+    {"label": b""},                                       # unlabelled signature
+    {"nonce": bytes(32)},                                 # replay of an old answer
+])
+def test_wrong_signature_runs_nothing(calls, reply):
+    t, b, f = start_serve()
+    answer(f, **reply)
+    f.write("SHUTDOWN\n"); f.flush()
+    t.join(2)
+    assert not t.is_alive() and calls == []
+
+
+@pytest.mark.parametrize("junk", ["SHUTDOWN\n", "A not-base64!\n", "A \n", "A " + "A" * 600 + "\n"])
+def test_commands_without_auth_run_nothing(calls, junk):
+    t, b, f = start_serve()
+    f.readline()
+    f.write(junk + "SHUTDOWN\n"); f.flush()
+    t.join(2)
+    assert not t.is_alive() and calls == []
+
+
+def test_each_connection_gets_a_new_nonce(calls):
+    seen = set()
+    for _ in range(2):
+        t, b, f = start_serve()
+        seen.add(answer(f))
+        b.shutdown(socket.SHUT_WR)
+        t.join(2)
+    assert len(seen) == 2
+
+
+def test_saved_key_round_trips_and_is_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(ctl, "KEY_FILE", str(tmp_path / "mellon" / "ctl-phone.pub"))
+    assert ctl.load_key() is None
+    ctl.save_key(der(PHONE))
+    assert ctl.load_key().public_numbers() == PHONE.public_key().public_numbers()
+    assert os.stat(ctl.KEY_FILE).st_mode & 0o777 == 0o600
+
+
+def test_only_p256_keys_are_accepted():
+    with pytest.raises(ValueError):
+        ctl.parse_key(der(ec.generate_private_key(ec.SECP384R1())))
 
 
 LIST = ("org.freedesktop.DBus 1 dbus-daemon x :1.0 - - -\n"

@@ -1,5 +1,24 @@
 package app.kotibot.mellon
 
+/** The first line of a `@mellon-ctl` connection, before any command is accepted. */
+internal sealed interface Hello {
+    /** `AUTH <64 hex digits>`: prove who you are by signing this fresh nonce. */
+    class Auth(val nonce: ByteArray) : Hello
+
+    /** `KEY`: the PC is enrolling and wants the link public key. */
+    data object KeyRequest : Hello
+}
+
+private val AUTH_LINE = Regex("AUTH ([0-9a-f]{64})")
+
+internal fun parseHello(line: String): Hello? =
+    if (line == "KEY") Hello.KeyRequest
+    else AUTH_LINE.matchEntire(line)?.let { Hello.Auth(it.groupValues[1].hexToByteArray()) }
+
+/** What the link key signs. The label keeps the signature from meaning anything else. */
+internal fun linkMessage(nonce: ByteArray): ByteArray =
+    "mellon-ctl-v1\u0000".encodeToByteArray() + nonce
+
 /** One line from the PC's mellon-ctl daemon. */
 internal sealed interface PcMessage {
     data class Track(

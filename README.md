@@ -6,7 +6,7 @@ Use an Android phone's fingerprint as a FIDO/U2F key for a Linux PC (`pam_u2f`, 
 phone app (Keystore + fingerprint) <- adb forward -> mellond (virtual U2F key via /dev/uhid) -> libfido2 / pam_u2f
 ```
 
-- `mellon-ctl.py`: ~175-line stdlib user daemon for PC controls from the phone (below).
+- `mellon-ctl.py`: small user daemon for PC controls from the phone (below).
 - `mellond.py`: stdlib daemon. Env: `MELLON_PORT` (default 8765), `MELLON_DEBUG=1`, `MELLON_CTAP2=1` (WebAuthn, off by default; see below).
 - `app/`: native Kotlin Android app (`app.kotibot.mellon`, Android 15+). One Keystore key per credential; a fresh strong fingerprint per signature.
 - Gradle project at the repo root; open it in Android Studio or build from the command line (below). Icons marked in their XML are Font Awesome Free (CC BY 4.0).
@@ -59,9 +59,11 @@ The app is two swipeable pages (page dots at the bottom, tap to switch). Page 1 
 app (@mellon-ctl) <- adb forward tcp:8767 -> mellon-ctl.py (user service) -> wpctl / busctl --user / systemctl
 ```
 
+- Before accepting any command, `mellon-ctl.py` sends a random challenge and checks the phone's signature, made by a non-exportable Keystore key, against the public key saved at enrollment. Without that, another program holding the socket name or the PC port could send power commands. Limit: it checks the other end once per connection; a PC program that can use `adb` could relay the challenge to the real phone (it can already control the phone).
+- Enroll once (and again if the app is reinstalled): open Mellon, then run `systemctl --user stop mellon-ctl; python3 -I ~/.local/libexec/mellon-ctl.py enroll; systemctl --user start mellon-ctl` and type `yes` only if both screens show the same code. Needs the Python `cryptography` package. Update the app and `mellon-ctl.py` together.
 - The PC connects out to the phone; nothing listens on the PC. `mellon-ctl.py` runs a fixed allowlist: `wpctl` for volume and mic, Plasma's `org.kde.Shutdown` and `org.freedesktop.ScreenSaver` over the session bus, `systemctl suspend`. Env: `MELLON_CTL_PORT` (default 8767).
 - It must run as you, not root: it needs your PipeWire and Plasma session.
-- Try it: `adb forward tcp:8767 localabstract:mellon-ctl && python3 mellon-ctl.py`, open the app, drag a dial. Now playing refreshes every 2 s while page 1 is showing.
+- Try it: `adb forward tcp:8767 localabstract:mellon-ctl && python3 mellon-ctl.py` (after enrolling), open the app, drag a dial. Now playing refreshes every 2 s while page 1 is showing.
 - Now playing picks the player that has a track title, so a Bluetooth headset's title-less MPRIS proxy (`mpris-proxy`) does not hide the browser. Media buttons act on that same player. Previous restarts the track when there is no queue (or the track is past 3 s); Next greys out when the player has no next track. After updating `mellon-ctl.py`, reinstall it and `systemctl --user restart mellon-ctl`.
 - The rings come from `STATS`, polled with `NOW` every 2 s in portrait. The reply is `G<TAB>{"gpus":[{name,usage,temp,mem}],"cpu":{...}}` (percents, degrees C, null when unknown). GPU numbers need `nvidia-smi`; CPU usage comes from `/proc/stat`, temperature from the `k10temp`/`coretemp` hwmon, `mem` is VRAM for a GPU and RAM for the CPU. Landscape shows no rings. Update the PC side with the same reinstall + restart as above.
 - `@mellon-ctl` accepts adb connections only. Fingerprint is not required for these commands.
