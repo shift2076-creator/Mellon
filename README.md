@@ -63,7 +63,7 @@ app (@mellon-ctl) <- adb forward tcp:8767 -> mellon-ctl.py (user service) -> wpc
 - Try it: `adb forward tcp:8767 localabstract:mellon-ctl && python3 mellon-ctl.py`, open the app, drag a dial. Now playing refreshes every 2 s while page 1 is showing.
 - Now playing picks the player that has a track title, so a Bluetooth headset's title-less MPRIS proxy (`mpris-proxy`) does not hide the browser. Media buttons act on that same player. Previous restarts the track when there is no queue (or the track is past 3 s); Next greys out when the player has no next track. After updating `mellon-ctl.py`, reinstall it and `systemctl --user restart mellon-ctl`.
 - The rings come from `STATS`, polled with `NOW` every 2 s in portrait. The reply is `G<TAB>{"gpus":[{name,usage,temp,mem}],"cpu":{...}}` (percents, degrees C, null when unknown). GPU numbers need `nvidia-smi`; CPU usage comes from `/proc/stat`, temperature from the `k10temp`/`coretemp` hwmon, `mem` is VRAM for a GPU and RAM for the CPU. Landscape shows no rings. Update the PC side with the same reinstall + restart as above.
-- Any app on the phone can reach `@mellon-ctl` and run these commands. Fingerprint is not required for them.
+- `@mellon-ctl` accepts adb connections only. Fingerprint is not required for these commands.
 
 ## KDE Wallet unlock
 
@@ -101,7 +101,7 @@ The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`,
 
 ## Limits
 
-- Any app on the phone can reach `@mellon`; every signature still needs your fingerprint.
+- `@mellon`, `@mellon-ctl` and `@mellon-wallet` accept adb connections only. Anything on the PC that can use the forward can still reach them; every signature needs your fingerprint.
 - Unlocked bootloader means nothing attests the OS: "device present + fingerprint", not attested hardware.
 - Transport is adb over USB; the app must stay in the foreground.
 

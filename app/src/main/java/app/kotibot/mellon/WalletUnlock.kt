@@ -4,10 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
-import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.CancellationSignal
-import android.os.Process
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
@@ -35,41 +33,21 @@ private const val WALLET_KEY_SIZE = 56
 /**
  * Lets the PC unlock KDE Wallet with a fingerprint. The PC keeps the wallet key
  * encrypted to a Keystore key that never leaves the phone and needs a fresh
- * fingerprint per use. Serves @mellon-wallet, for adb connections only.
+ * fingerprint per use. Answers on @mellon-wallet (a [PhoneSocket]: adb only).
  *
  * Request 'P': show the key code and return the public key.
  * Request 'U' + blob + one-time PC public key: after the fingerprint, return the
  * wallet key re-encrypted to the PC key. Fields are 2-byte length + bytes.
  * Reply: status byte (0 = ok) + one field.
  */
-internal class WalletUnlockServer(private val activity: Activity, private val arch: AuthArchView) {
+internal class WalletUnlockServer(
+    private val activity: Activity,
+    private val arch: AuthArchView,
+) : PhoneSocket.Handler {
 
     private val ks by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
-    fun serve() {
-        try {
-            LocalServerSocket("mellon-wallet").use { server ->
-                while (true) {
-                    val client = server.accept()
-                    try {
-                        client.use(::answer)
-                    } catch (e: IOException) {
-                        Log.d(TAG, "client went away; still serving", e)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "server stopped", e)
-        }
-    }
-
-    private fun answer(client: LocalSocket) {
-        val uid = client.peerCredentials.uid
-        if (uid != Process.SHELL_UID && uid != Process.ROOT_UID) {
-            Log.w(TAG, "rejected uid $uid")
-            return
-        }
-        client.soTimeout = 5_000
+    override fun answer(client: LocalSocket) {
         val input = DataInputStream(client.inputStream)
         var ok = false
         val body = try {

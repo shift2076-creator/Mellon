@@ -39,9 +39,6 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         return root
     }
 
-    /** Blocking; run on a background thread. */
-    fun serve() = ControlsLink.serve()
-
     override fun onConnected() {
         ControlsLink.send("GET")
         requestUpdates()

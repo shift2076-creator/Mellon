@@ -54,6 +54,7 @@ internal object ControlsLink {
                     val client = server.accept()
                     try {
                         client.use {
+                            if (!isAdbPeer(it)) return@use
                             out = it.outputStream
                             ui.post { listener?.onConnected() }
                             it.inputStream.bufferedReader().forEachLine(::dispatch)

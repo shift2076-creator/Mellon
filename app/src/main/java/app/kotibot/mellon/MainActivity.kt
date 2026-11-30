@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.SharedPreferences
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
-import android.net.LocalServerSocket
+import android.net.LocalSocket
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
@@ -15,7 +15,6 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.core.content.edit
 import java.io.DataInputStream
-import java.io.IOException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -29,14 +28,17 @@ import kotlin.concurrent.thread
 /**
  * Minimal U2F authenticator. Each credential is its own Android Keystore key
  * that needs a fresh fingerprint per signature. Serves "2-byte length + APDU"
- * requests on the abstract socket @mellon (reach it with adb forward).
+ * requests on the abstract socket @mellon, from adb connections only.
  * U2F hosts poll: we answer 0x6985 while the fingerprint prompt is open.
  */
 class MainActivity : Activity() {
 
-    private lateinit var ks: KeyStore
+    private val ks by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private lateinit var prefs: SharedPreferences
     private lateinit var arch: AuthArchView
+
+    private val apdus = PhoneSocket.Handler(::answerApdu)
+    private val wallet by lazy { WalletUnlockServer(this, arch) }
 
     // Guarded by [lock]; hosts poll every ~100 ms, so keep this tiny.
     private val lock = Any()
@@ -57,41 +59,30 @@ class MainActivity : Activity() {
         arch = AuthArchView(this).also { add(it) } // glowing arch over the controls while the prompt is open
         setContentView(root)
         prefs = getSharedPreferences("m", MODE_PRIVATE)
-        thread(name = "mellon-apdu") { serve() }
-        thread(name = "mellon-ctl") { c.serve() }
-        thread(name = "mellon-wallet") { WalletUnlockServer(this, arch).serve() }
+        apduSocket.attach(apdus)
+        walletSocket.attach(wallet)
+        thread(name = "mellon-ctl") { ControlsLink.serve() } // returns at once if already serving
     }
 
-    private fun serve() {
-        try {
-            ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            LocalServerSocket("mellon").use { srv ->
-                while (true) {
-                    // Outside the inner try: if accept() fails, stop instead of spinning.
-                    val client = srv.accept()
-                    try {
-                        client.use {
-                            val input = DataInputStream(it.inputStream)
-                            val req = ByteArray(input.readUnsignedShort()).also(input::readFully)
-                            val res = try {
-                                handle(req)
-                            } catch (e: Exception) {
-                                Log.e("mellon", "request failed", e)
-                                sw(0x6F00)
-                            }
-                            it.outputStream.run {
-                                write(bigEndian(res.size, 2) + res)
-                                flush()
-                            }
-                        }
-                    } catch (e: IOException) {
-                        Log.d("mellon", "client went away; still serving", e)
-                    }
-                }
-            }
+    override fun onDestroy() {
+        apduSocket.detach(apdus)
+        walletSocket.detach(wallet)
+        synchronized(lock) { cancel?.cancel() }
+        super.onDestroy()
+    }
+
+    private fun answerApdu(client: LocalSocket) {
+        val input = DataInputStream(client.inputStream)
+        val req = ByteArray(input.readUnsignedShort()).also(input::readFully)
+        val res = try {
+            synchronized(handling) { handle(req) } // one request at a time, as before
         } catch (e: Exception) {
-            // socket name taken (second instance) or keystore unavailable
-            Log.e("mellon", "server stopped", e)
+            Log.e("mellon", "request failed", e)
+            sw(0x6F00)
+        }
+        client.outputStream.run {
+            write(bigEndian(res.size, 2) + res)
+            flush()
         }
     }
 
@@ -242,6 +233,9 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        private val apduSocket = PhoneSocket("mellon", maxClients = 8)
+        private val walletSocket = PhoneSocket("mellon-wallet", maxClients = 1) // one prompt at a time
+        private val handling = Any() // shared, so an old and a new Activity never sign at once
         private val OK = byteArrayOf(0x90.toByte(), 0)
 
         private fun sw(s: Int): ByteArray = bigEndian(s, 2)
