@@ -1,0 +1,12 @@
+[Unit]
+Description=Mellon: unlock KDE Wallet with the phone fingerprint
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I -u %h/.local/libexec/mellon-wallet.py watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

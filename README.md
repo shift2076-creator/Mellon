@@ -65,6 +65,17 @@ app (@mellon-ctl) <- adb forward tcp:8767 -> mellon-ctl.py (user service) -> wpc
 - The rings come from `STATS`, polled with `NOW` every 2 s in portrait. The reply is `G<TAB>{"gpus":[{name,usage,temp,mem}],"cpu":{...}}` (percents, degrees C, null when unknown). GPU numbers need `nvidia-smi`; CPU usage comes from `/proc/stat`, temperature from the `k10temp`/`coretemp` hwmon, `mem` is VRAM for a GPU and RAM for the CPU. Landscape shows no rings. Update the PC side with the same reinstall + restart as above.
 - Any app on the phone can reach `@mellon-ctl` and run these commands. Fingerprint is not required for them.
 
+## KDE Wallet unlock
+
+`mellon-wallet.py` unlocks KDE Wallet with the phone fingerprint. The wallet key stays on the PC only in encrypted form (`~/.config/mellon/wallet.json`), openable by a phone Keystore key; it is in the clear on the PC during an unlock. Needs the Python `cryptography` package and `adb`.
+
+```sh
+install -Dm 755 mellon-wallet.py ~/.local/libexec/mellon-wallet.py
+python3 -I ~/.local/libexec/mellon-wallet.py enroll
+install -Dm 644 systemd/mellon-wallet.service ~/.config/systemd/user/mellon-wallet.service
+systemctl --user daemon-reload && systemctl --user enable --now mellon-wallet
+```
+
 ## Run at boot
 
 ```sh
