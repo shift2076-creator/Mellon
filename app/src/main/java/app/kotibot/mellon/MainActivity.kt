@@ -210,7 +210,8 @@ class MainActivity : Activity() {
             }
         }
         val p = BiometricPrompt.Builder(this)
-            .setTitle("Mellon")
+            .setTitle(promptTitle(mine[1].toInt()))
+            .setSubtitle("Mellon security key")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButton("Cancel", mainExecutor) { _, _ -> done(mine, -1, null) }
             .build()
@@ -241,6 +242,10 @@ class MainActivity : Activity() {
         private fun sw(s: Int): ByteArray = bigEndian(s, 2)
     }
 }
+
+/** Says what a U2F instruction will do: 1 registers a new key, 2 signs in. */
+internal fun promptTitle(instruction: Int): String =
+    if (instruction == 1) "Register a new key" else "Sign in"
 
 /** The low [size] bytes of [value], most significant first. */
 internal fun bigEndian(value: Int, size: Int): ByteArray =

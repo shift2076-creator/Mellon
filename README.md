@@ -17,6 +17,7 @@ Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default,
 ## Use
 
 1. Build and install: `./gradlew :app:installDebug` (needs the Android SDK). Enroll a fingerprint on the phone first.
+   The prompt says **Register a new key** or **Sign in**. If it says Register when you did not ask to add a key, cancel it.
 2. Open the app and keep it in the foreground (screen on). Reopen it after every reinstall.
    While the fingerprint prompt is open a glowing white arch frames the screen (dim and pulsing while it waits, a full flare when the
    finger is accepted, a short flicker on cancel or error). The system dialog itself cannot be restyled, so `AuthArchView.kt` draws this in the
