@@ -4,7 +4,9 @@ After=local-fs.target
 
 [Service]
 Environment=MELLON_PORT=8766
-ExecStartPre=-/usr/sbin/modprobe uhid
+# The daemon gets no capabilities; "+" lets only modprobe keep them.
+CapabilityBoundingSet=
+ExecStartPre=-+/usr/sbin/modprobe uhid
 ExecStart=/usr/bin/python3 /usr/local/libexec/mellond.py
 Restart=always
 RestartSec=2
