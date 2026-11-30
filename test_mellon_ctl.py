@@ -72,6 +72,8 @@ def test_missing_wpctl_yields_zero_state(monkeypatch):
 
 
 PHONE = ec.generate_private_key(ec.SECP256R1())
+PC = ec.generate_private_key(ec.SECP256R1())
+PHONE_NONCE = bytes(range(32))
 
 
 def der(private):
@@ -86,7 +88,7 @@ def start_serve():
 
     def target():
         with a:
-            ctl.serve(a, PHONE.public_key())
+            ctl.serve(a, PHONE.public_key(), PC)
 
     t = threading.Thread(target=target, daemon=True)
     t.start()
@@ -98,14 +100,27 @@ def answer(f, signer=PHONE, label=b"mellon-ctl-v1\0", nonce=None):
     word, hexed = f.readline().split()
     assert word == "AUTH" and len(hexed) == 64
     sig = signer.sign(label + (nonce or bytes.fromhex(hexed)), ec.ECDSA(hashes.SHA256()))
-    f.write("A " + base64.b64encode(sig).decode() + "\n")
+    f.write("A " + base64.b64encode(sig).decode() + " " + PHONE_NONCE.hex() + "\n")
     f.flush()
     return hexed
 
 
+def pc_proof(f, hexed):
+    """Check the PC's `P` line the way the phone does."""
+    word, sig = f.readline().split()
+    assert word == "P"
+    PC.public_key().verify(base64.b64decode(sig),
+                           b"mellon-ctl-pc-v1\0" + bytes.fromhex(hexed) + PHONE_NONCE,
+                           ec.ECDSA(hashes.SHA256()))
+
+
+def connect(f):
+    pc_proof(f, answer(f))
+
+
 def test_serve_answers_after_auth_and_stops_on_eof(calls):
     t, b, f = start_serve()
-    answer(f)
+    connect(f)
     f.write("GET\n"); f.flush()
     assert f.readline().startswith("S ")
     f.write("BOGUS\n"); f.flush()
@@ -117,7 +132,7 @@ def test_serve_answers_after_auth_and_stops_on_eof(calls):
 
 def test_serve_drops_overlong_line(calls):
     t, b, f = start_serve()
-    answer(f)
+    connect(f)
     b.sendall(b"X" * 200)
     t.join(2)
     assert not t.is_alive()
@@ -137,7 +152,9 @@ def test_wrong_signature_runs_nothing(calls, reply):
     assert not t.is_alive() and calls == []
 
 
-@pytest.mark.parametrize("junk", ["SHUTDOWN\n", "A not-base64!\n", "A \n", "A " + "A" * 600 + "\n"])
+@pytest.mark.parametrize("junk", ["SHUTDOWN\n", "A not-base64!\n", "A \n", "A " + "A" * 600 + "\n",
+                                  "NO\n", "A AAAA " + "zz" * 32 + "\n", "A AAAA 00\n",
+                                  "A AAAA\n"])  # the old one-way reply
 def test_commands_without_auth_run_nothing(calls, junk):
     t, b, f = start_serve()
     f.readline()
@@ -150,7 +167,9 @@ def test_each_connection_gets_a_new_nonce(calls):
     seen = set()
     for _ in range(2):
         t, b, f = start_serve()
-        seen.add(answer(f))
+        hexed = answer(f)
+        pc_proof(f, hexed)
+        seen.add(hexed)
         b.shutdown(socket.SHUT_WR)
         t.join(2)
     assert len(seen) == 2
@@ -167,6 +186,53 @@ def test_saved_key_round_trips_and_is_private(tmp_path, monkeypatch):
 def test_only_p256_keys_are_accepted():
     with pytest.raises(ValueError):
         ctl.parse_key(der(ec.generate_private_key(ec.SECP384R1())))
+
+
+def test_a_phone_that_refuses_the_pc_ends_the_session(calls, capsys):
+    t, b, f = start_serve()
+    connect(f)
+    f.write("NO\n"); f.flush()
+    t.join(2)
+    assert not t.is_alive() and calls == []
+    assert "enroll" in capsys.readouterr().err
+
+
+def test_pc_key_is_created_once_and_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(ctl, "PC_KEY_FILE", str(tmp_path / "mellon" / "ctl-pc.key"))
+    assert ctl.load_pc_key() is None
+    first = ctl.make_pc_key()
+    assert ctl.public_der(ctl.make_pc_key()) == ctl.public_der(first)
+    assert os.stat(ctl.PC_KEY_FILE).st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("typed, saved", [("yes", True), ("no", False)])
+def test_enroll_sends_the_pc_key_and_saves_only_on_yes(tmp_path, monkeypatch, typed, saved):
+    monkeypatch.setattr(ctl, "KEY_FILE", str(tmp_path / "ctl-phone.pub"))
+    monkeypatch.setattr(ctl, "PC_KEY_FILE", str(tmp_path / "ctl-pc.key"))
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    got = []
+
+    def phone():
+        with server, server.accept()[0] as client:
+            f = client.makefile("rw", newline="\n")
+            got.append(f.readline())
+            f.write("K " + base64.b64encode(der(PHONE)).decode() + "\n")
+            f.flush()
+
+    thread = threading.Thread(target=phone, daemon=True)
+    thread.start()
+    monkeypatch.setattr(ctl, "PORT", server.getsockname()[1])
+    if saved:
+        ctl.enroll(lambda prompt: typed)
+    else:
+        with pytest.raises(SystemExit):
+            ctl.enroll(lambda prompt: typed)
+    thread.join(5)
+    sent = base64.b64decode(got[0].removeprefix("KEY ").strip())
+    assert sent == ctl.public_der(ctl.load_pc_key())
+    assert (ctl.load_key() is not None) is saved
 
 
 LIST = ("org.freedesktop.DBus 1 dbus-daemon x :1.0 - - -\n"

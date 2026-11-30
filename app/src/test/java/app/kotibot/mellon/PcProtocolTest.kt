@@ -6,16 +6,67 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 
 class PcProtocolTest {
     @Test
     fun hello() {
         val auth = parseHello("AUTH " + "0f".repeat(32))
         assertArrayEquals(ByteArray(32) { 0x0f }, (auth as Hello.Auth).nonce)
-        assertEquals(Hello.KeyRequest, parseHello("KEY"))
+        assertArrayEquals(pcKey, (parseHello("KEY " + b64(pcKey)) as Hello.Enroll).pcKey)
+        assertNull(parseHello("KEY")) // the old one-way enrollment
+        assertNull(parseHello("KEY " + b64(byteArrayOf(1, 2, 3)))) // not a public key
+        assertNull(parseHello("KEY not-base64!"))
         assertNull(parseHello("AUTH " + "0f".repeat(31)))
         assertNull(parseHello("AUTH " + "zz".repeat(32)))
         assertNull(parseHello("SHUTDOWN"))
+    }
+
+    // Signed by Python `cryptography`, as mellon-ctl.py does, over nonces of 1s and 2s.
+    private val pcKey = decode(
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfwU6Zkxm8xdd7mNNrXz6xedRBT9iVjXakzwvOqU5MN/RRA4+oOhKn6oB2xrXkHgxxPMUtvPOa/S3RvupRmatdQ==",
+    )
+    private val pcProof = decode(
+        "MEYCIQCbvwmDPMqEmXEsIIESDviJfHLIjCakqVtg8NH2oKl5ZgIhAN52wHHQ7wfgSWEfiwRqgsBAcM0mW4TDC8Sb67g78qMn",
+    )
+    private val pcNonce = ByteArray(32) { 1 }
+    private val phoneNonce = ByteArray(32) { 2 }
+
+    private fun decode(text: String) = Base64.getDecoder().decode(text)
+
+    private fun b64(data: ByteArray) = Base64.getEncoder().encodeToString(data)
+
+    @Test
+    fun acceptsTheTrustedPcsProof() {
+        assertTrue(signedByPc(pcKey, pcMessage(pcNonce, phoneNonce), pcProof))
+    }
+
+    @Test
+    fun refusesReplayedForgedOrMalformedProofs() {
+        val newNonce = ByteArray(32) { 3 }
+        assertFalse(signedByPc(pcKey, pcMessage(pcNonce, newNonce), pcProof)) // replay
+        assertFalse(signedByPc(pcKey, linkMessage(pcNonce), pcProof))
+        assertFalse(signedByPc(pcKey, pcMessage(pcNonce, phoneNonce), byteArrayOf(0x30, 1, 0)))
+        assertFalse(signedByPc(byteArrayOf(1), pcMessage(pcNonce, phoneNonce), pcProof))
+        val otherKey = KeyPairGenerator.getInstance("EC").run {
+            initialize(ECGenParameterSpec("secp256r1"))
+            generateKeyPair().public.encoded
+        }
+        assertFalse(signedByPc(otherKey, pcMessage(pcNonce, phoneNonce), pcProof))
+    }
+
+    @Test
+    fun taggedLinesAndBoundedReads() {
+        assertArrayEquals(byteArrayOf(7), tagged("P", "P " + b64(byteArrayOf(7))))
+        assertNull(tagged("P", "A " + b64(byteArrayOf(7))))
+        assertNull(tagged("P", "P "))
+        assertNull(tagged("P", "NO"))
+        val input = "ab\nabcd\n".reader()
+        assertEquals("ab", readBoundedLine(input, 3))
+        assertNull(readBoundedLine(input, 3)) // too long
+        assertNull(readBoundedLine("no newline".reader(), 64))
     }
 
     @Test

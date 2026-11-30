@@ -1,23 +1,77 @@
 package app.kotibot.mellon
 
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+
 /** The first line of a `@mellon-ctl` connection, before any command is accepted. */
 internal sealed interface Hello {
-    /** `AUTH <64 hex digits>`: prove who you are by signing this fresh nonce. */
+    /** `AUTH <64 hex digits>`: a PC asks the app to sign this fresh nonce. */
     class Auth(val nonce: ByteArray) : Hello
 
-    /** `KEY`: the PC is enrolling and wants the link public key. */
-    data object KeyRequest : Hello
+    /** `KEY <base64>`: a PC is enrolling; it sends its public key and wants the phone's. */
+    class Enroll(val pcKey: ByteArray) : Hello
 }
 
 private val AUTH_LINE = Regex("AUTH ([0-9a-f]{64})")
 
-internal fun parseHello(line: String): Hello? =
-    if (line == "KEY") Hello.KeyRequest
-    else AUTH_LINE.matchEntire(line)?.let { Hello.Auth(it.groupValues[1].hexToByteArray()) }
+internal fun parseHello(line: String): Hello? {
+    AUTH_LINE.matchEntire(line)?.let { return Hello.Auth(it.groupValues[1].hexToByteArray()) }
+    return tagged("KEY", line)?.takeIf(::isPublicKey)?.let { Hello.Enroll(it) }
+}
 
-/** What the link key signs. The label keeps the signature from meaning anything else. */
+/** The bytes of a `<tag> <base64>` line, or null. */
+internal fun tagged(tag: String, line: String): ByteArray? {
+    if (!line.startsWith("$tag ")) return null
+    return try {
+        Base64.getDecoder().decode(line.substring(tag.length + 1)).takeIf { it.isNotEmpty() }
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+}
+
+/** What the phone's link key signs. The label keeps the signature from meaning anything else. */
 internal fun linkMessage(nonce: ByteArray): ByteArray =
     "mellon-ctl-v1\u0000".encodeToByteArray() + nonce
+
+/** What the PC's key signs: both fresh nonces, so an old proof cannot be replayed. */
+internal fun pcMessage(pcNonce: ByteArray, phoneNonce: ByteArray): ByteArray =
+    "mellon-ctl-pc-v1\u0000".encodeToByteArray() + pcNonce + phoneNonce
+
+private fun publicKeyFrom(der: ByteArray) =
+    KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
+
+private fun isPublicKey(der: ByteArray): Boolean = try {
+    publicKeyFrom(der)
+    true
+} catch (e: GeneralSecurityException) {
+    false
+}
+
+/** True if [signature] over [message] was made with the pinned PC key [der]. */
+internal fun signedByPc(der: ByteArray, message: ByteArray, signature: ByteArray): Boolean = try {
+    Signature.getInstance("SHA256withECDSA").run {
+        initVerify(publicKeyFrom(der))
+        update(message)
+        verify(signature)
+    }
+} catch (e: GeneralSecurityException) {
+    false
+}
+
+/** One line of at most [max] characters, or null on end of stream or a longer line. */
+internal fun readBoundedLine(input: java.io.Reader, max: Int): String? {
+    val line = StringBuilder()
+    while (true) {
+        val c = input.read()
+        if (c < 0) return null
+        if (c == '\n'.code) return line.toString()
+        if (line.length >= max) return null
+        line.append(c.toChar())
+    }
+}
 
 /** One line from the PC's mellon-ctl daemon. */
 internal sealed interface PcMessage {

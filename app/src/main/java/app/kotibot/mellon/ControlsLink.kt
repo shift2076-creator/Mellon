@@ -1,44 +1,62 @@
 package app.kotibot.mellon
 
-import android.net.LocalServerSocket
+import android.content.Context
+import android.content.SharedPreferences
 import android.net.LocalSocket
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.edit
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.OutputStream
-import java.security.GeneralSecurityException
+import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
-private const val HELLO_TIMEOUT_MS = 10_000
+private const val HANDSHAKE_LIMIT_MS = 10_000L
+private const val MAX_HELLO = 512
+private const val PINNED_PC = "pc-key"
 
 /**
  * The `@mellon-ctl` socket the PC connects to. One per process, so a recreated
  * Activity attaches to the running server instead of failing to bind the name again.
  *
- * The PC speaks first. Commands flow only after the app has answered `AUTH` with a
- * [LinkKey] signature (`A <base64>`); `KEY` returns the public key (`K <base64>`).
+ * Both ends prove who they are before any command flows:
+ * PC `AUTH <nonce>`, phone `A <signature> <its nonce>` ([LinkKey]), PC `P <signature>`
+ * over both nonces, checked against the PC key the owner trusted on this screen.
+ * Enrolling: PC `KEY <its public key>`, phone `K <its public key>`.
+ *
+ * Handshakes run in parallel, so a stalled one cannot keep the real PC out.
  */
-internal object ControlsLink {
+internal object ControlsLink : PhoneSocket.Handler {
     /** Called on the UI thread. */
     interface Listener {
         fun onConnected()
         fun onDisconnected()
         fun onMessage(message: PcMessage)
-        fun onKeyRequested(code: String)
+
+        /** Show both codes; call [trust] only if the owner accepts this PC. */
+        fun onTrustRequested(phoneCode: String, pcCode: String, trust: () -> Unit)
     }
 
     private const val TAG = "mellon"
     private val ui = Handler(Looper.getMainLooper())
     private val writer = Executors.newSingleThreadExecutor() // one thread keeps commands in order
-    private val serving = AtomicBoolean()
+    private val socket = PhoneSocket("mellon-ctl", maxClients = 4)
+    private val session = Any() // guards current and out
 
+    private var current: LocalSocket? = null
     @Volatile private var out: OutputStream? = null
+    private lateinit var prefs: SharedPreferences
 
     var listener: Listener? = null // UI thread only
+
+    /** Starts the server if it is not running. */
+    fun start(context: Context) {
+        prefs = context.applicationContext.getSharedPreferences("link", Context.MODE_PRIVATE)
+        socket.attach(this)
+    }
 
     /** Drops the command if the PC is not connected. */
     fun send(command: String) {
@@ -54,63 +72,91 @@ internal object ControlsLink {
         }
     }
 
-    /** Blocks while serving. Returns at once if another thread is already serving. */
-    fun serve() {
-        if (!serving.compareAndSet(false, true)) return
-        try {
-            LocalServerSocket("mellon-ctl").use { server ->
-                while (true) {
-                    // Outside the inner try: if accept() fails, stop instead of spinning.
-                    val client = server.accept()
-                    try {
-                        client.use {
-                            if (isAdbPeer(it)) session(it)
-                        }
-                    } catch (e: IOException) {
-                        Log.d(TAG, "PC went away; waiting for the next connection", e)
-                    } catch (e: GeneralSecurityException) {
-                        Log.e(TAG, "link key unavailable", e)
+    override fun answer(client: LocalSocket) {
+        val input = client.inputStream.bufferedReader()
+        // The read timeout is per read; this also stops a peer that trickles bytes.
+        val deadline = Runnable { hangUp(client) }
+        ui.postDelayed(deadline, HANDSHAKE_LIMIT_MS)
+        val trusted = try {
+            handshake(input, client.outputStream)
+        } finally {
+            ui.removeCallbacks(deadline)
+        }
+        if (trusted) {
+            client.soTimeout = 0 // commands arrive whenever the PC has news
+            relay(client, input)
+        }
+    }
+
+    /** True once the peer has proved it is the trusted PC. */
+    private fun handshake(input: BufferedReader, output: OutputStream): Boolean {
+        when (val hello = readBoundedLine(input, MAX_HELLO)?.let(::parseHello)) {
+            is Hello.Auth -> {
+                val pinned = prefs.getString(PINNED_PC, null)?.let(Base64.getDecoder()::decode)
+                if (pinned == null) {
+                    Log.w(TAG, "no trusted PC yet; run mellon-ctl.py enroll")
+                    output.line("NO")
+                    return false
+                }
+                val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                val signature = LinkKey.sign(linkMessage(hello.nonce))
+                output.line("A ${encode(signature)} ${nonce.toHexString()}")
+                val proof = readBoundedLine(input, MAX_HELLO)?.let { tagged("P", it) }
+                if (proof != null && signedByPc(pinned, pcMessage(hello.nonce, nonce), proof)) {
+                    return true
+                }
+                Log.w(TAG, "refused: the PC did not prove it is the trusted one")
+                output.line("NO")
+            }
+            is Hello.Enroll -> {
+                val phoneKey = LinkKey.publicKey()
+                output.line("K ${encode(phoneKey)}")
+                val pcKey = hello.pcKey
+                ui.post {
+                    listener?.onTrustRequested(shortCode(phoneKey), shortCode(pcKey)) {
+                        prefs.edit { putString(PINNED_PC, encode(pcKey)) }
                     }
                 }
             }
-        } catch (e: IOException) {
-            Log.e(TAG, "controls server stopped", e)
-        } finally {
-            serving.set(false)
-        }
-    }
-
-    private fun session(client: LocalSocket) {
-        val input = client.inputStream.bufferedReader()
-        client.soTimeout = HELLO_TIMEOUT_MS
-        when (val hello = input.readLine()?.let(::parseHello)) {
-            is Hello.Auth -> {
-                client.outputStream.reply("A", LinkKey.sign(linkMessage(hello.nonce)))
-                client.soTimeout = 0 // commands arrive whenever the PC has news
-                relay(input, client.outputStream)
-            }
-            Hello.KeyRequest -> {
-                val key = LinkKey.publicKey()
-                client.outputStream.reply("K", key)
-                ui.post { listener?.onKeyRequested(shortCode(key)) }
-            }
             null -> Log.w(TAG, "the PC did not authenticate; is mellon-ctl.py up to date?")
         }
+        return false
     }
 
-    private fun OutputStream.reply(tag: String, data: ByteArray) {
-        write("$tag ${Base64.getEncoder().encodeToString(data)}\n".toByteArray(Charsets.US_ASCII))
+    private fun encode(data: ByteArray): String = Base64.getEncoder().encodeToString(data)
+
+    private fun OutputStream.line(text: String) {
+        write("$text\n".toByteArray(Charsets.US_ASCII))
         flush()
     }
 
-    private fun relay(input: BufferedReader, output: OutputStream) {
+    /** Ends a connection from another thread; closing alone may not wake a blocked read. */
+    private fun hangUp(client: LocalSocket) {
         try {
-            out = output
+            client.shutdownInput()
+            client.shutdownOutput()
+        } catch (e: IOException) {
+            Log.d(TAG, "connection already closed", e)
+        }
+    }
+
+    private fun relay(client: LocalSocket, input: BufferedReader) {
+        synchronized(session) {
+            current?.let(::hangUp) // the newest proven connection wins over a stale one
+            current = client
+            out = client.outputStream
+        }
+        try {
             ui.post { listener?.onConnected() }
             input.forEachLine(::dispatch)
         } finally {
-            out = null
-            ui.post { listener?.onDisconnected() }
+            synchronized(session) {
+                if (current === client) {
+                    current = null
+                    out = null
+                    ui.post { listener?.onDisconnected() }
+                }
+            }
         }
     }
 

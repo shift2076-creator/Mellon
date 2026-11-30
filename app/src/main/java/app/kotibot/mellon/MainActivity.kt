@@ -23,7 +23,6 @@ import java.security.Signature
 import java.security.cert.Certificate
 import java.security.spec.ECGenParameterSpec
 import javax.security.auth.x500.X500Principal
-import kotlin.concurrent.thread
 
 /**
  * Minimal U2F authenticator. Each credential is its own Android Keystore key
@@ -61,7 +60,7 @@ class MainActivity : Activity() {
         prefs = getSharedPreferences("m", MODE_PRIVATE)
         apduSocket.attach(apdus)
         walletSocket.attach(wallet)
-        thread(name = "mellon-ctl") { ControlsLink.serve() } // returns at once if already serving
+        ControlsLink.start(this) // does nothing more if already serving
     }
 
     override fun onDestroy() {

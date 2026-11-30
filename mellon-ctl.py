@@ -4,8 +4,9 @@
 Needs the Python `cryptography` package; runs as a user service (it needs your PipeWire and Plasma session
 buses, so not as root). It connects to the phone app through
 `adb forward tcp:8767 localabstract:mellon-ctl`. It first sends `AUTH <random nonce>` and accepts
-nothing until the phone returns a signature made with the key pinned by `mellon-ctl.py enroll`.
-Then it reads one command per line:
+nothing until the phone returns a signature made with the key pinned by `mellon-ctl.py enroll`,
+with the phone's own nonce. It then signs both nonces with its key (`P <signature>`), which the
+phone checks against the PC key trusted at enrollment. After that it reads one command per line:
 
     VOL <0-100> | VOL MUTE | MIC <0-100> | MIC MUTE | GET
     LOCK | SLEEP | LOGOFF | REBOOT | SHUTDOWN
@@ -35,7 +36,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 PORT = int(os.environ.get("MELLON_CTL_PORT", "8767"))
 KEY_FILE = os.path.expanduser("~/.config/mellon/ctl-phone.pub")
+PC_KEY_FILE = os.path.expanduser("~/.config/mellon/ctl-pc.key")  # this PC's private link key
 LABEL = b"mellon-ctl-v1\0"  # must match linkMessage() in the app
+PC_LABEL = b"mellon-ctl-pc-v1\0"  # must match pcMessage() in the app
 SINK, SOURCE = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
 KDE_SHUTDOWN = ["busctl", "--user", "call", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown"]
 ACTIONS = {
@@ -341,21 +344,62 @@ def reply_data(f, tag):
         return None
 
 
-def authenticate(f, key):
-    """True if the other end signs a fresh nonce with the enrolled phone's key."""
+def authenticate(f, key, pc_key):
+    """True once the phone has signed a fresh nonce with the enrolled key, and this PC
+    has sent its own proof over that nonce and the phone's."""
     nonce = os.urandom(32)
     f.write(f"AUTH {nonce.hex()}\n")
     f.flush()
-    sig = reply_data(f, "A")
-    if sig is None:
+    words = f.readline(512).split()
+    if words == ["NO"]:
+        print("refused: the phone does not trust this PC yet; run: mellon-ctl.py enroll",
+              file=sys.stderr, flush=True)
+        return False
+    if len(words) != 3 or words[0] != "A":
         return False  # usually just the app not running: adb closes the connection
+    try:
+        sig = base64.b64decode(words[1], validate=True)
+        phone_nonce = bytes.fromhex(words[2])
+        if len(phone_nonce) != 32:
+            return False
+    except ValueError:
+        return False
     try:
         key.verify(sig, LABEL + nonce, ec.ECDSA(hashes.SHA256()))
     except InvalidSignature:
         print("refused: signature does not match the enrolled phone (re-enroll if the app "
               "was reinstalled)", file=sys.stderr, flush=True)
         return False
+    proof = pc_key.sign(PC_LABEL + nonce + phone_nonce, ec.ECDSA(hashes.SHA256()))
+    f.write("P " + base64.b64encode(proof).decode() + "\n")
+    f.flush()
     return True
+
+
+def load_pc_key():
+    """This PC's private link key, or None."""
+    try:
+        with open(PC_KEY_FILE, "rb") as f:
+            key = serialization.load_pem_private_key(f.read(), password=None)
+    except (OSError, ValueError, TypeError):
+        return None
+    return key if isinstance(key, ec.EllipticCurvePrivateKey) else None
+
+
+def make_pc_key():
+    """Load this PC's link key, creating it (mode 600) on first use."""
+    key = load_pc_key()
+    if key is None:
+        key = ec.generate_private_key(ec.SECP256R1())
+        write_private(PC_KEY_FILE, key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+    return key
+
+
+def public_der(private):
+    return private.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
 def parse_key(der):
@@ -375,13 +419,17 @@ def load_key():
         return None
 
 
-def save_key(der):
-    folder = os.path.dirname(KEY_FILE)
+def write_private(path, data):
+    folder = os.path.dirname(path)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder)  # created mode 600
     with os.fdopen(fd, "wb") as f:
-        f.write(base64.b64encode(der) + b"\n")
-    os.replace(tmp, KEY_FILE)
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def save_key(der):
+    write_private(KEY_FILE, base64.b64encode(der) + b"\n")
 
 
 def short_code(data):
@@ -390,11 +438,12 @@ def short_code(data):
 
 
 def enroll(ask=input):
-    """Pin the phone's link key, after the owner compares the code on both screens."""
+    """Pin each end's link key on the other, after the owner compares the codes."""
+    mine = public_der(make_pc_key())
     try:
         with socket.create_connection(("127.0.0.1", PORT), timeout=10) as s:
             f = s.makefile("rw", newline="\n")
-            f.write("KEY\n")
+            f.write("KEY " + base64.b64encode(mine).decode() + "\n")
             f.flush()
             der = reply_data(f, "K")
     except OSError as e:
@@ -405,22 +454,28 @@ def enroll(ask=input):
         parse_key(der)
     except ValueError as e:
         sys.exit(f"STOP: {e}")
-    if ask(f"Phone should show link key code {short_code(der)}. Same? Type yes: ") != "yes":
+    print("The phone should ask to trust this PC, with these codes:")
+    print(f"  Phone key code: {short_code(der)}\n  PC key code:    {short_code(mine)}")
+    if ask("If both match, tap 'Trust this PC' on the phone. Both match? Type yes: ") != "yes":
         sys.exit("Cancelled. Nothing was saved.")
     save_key(der)
     print(f"Enrolled. Saved the phone's public key to {KEY_FILE}")
 
 
-def serve(sock, key):
-    """Authenticate the phone, then answer commands until the connection closes."""
+def serve(sock, key, pc_key):
+    """Authenticate both ends, then answer commands until the connection closes."""
     f = sock.makefile("rw", newline="\n")
     sock.settimeout(10)
-    if not authenticate(f, key):
+    if not authenticate(f, key, pc_key):
         return
     sock.settimeout(None)
     while True:
         line = f.readline(64)
         if not line.endswith("\n"):  # EOF, or a line too long to be ours
+            return
+        if line == "NO\n":
+            print("refused: the phone does not accept this PC's key; run: mellon-ctl.py enroll",
+                  file=sys.stderr, flush=True)
             return
         f.write(handle(line) + "\n")
         f.flush()
@@ -434,15 +489,15 @@ def main(argv):
         sys.exit("usage: mellon-ctl.py [enroll]")
     warned = False
     while True:  # the phone app or adb may come and go; just keep retrying
-        key = load_key()  # re-read, so enrolling needs no restart
-        if key is None:
+        key, pc_key = load_key(), load_pc_key()  # re-read, so enrolling needs no restart
+        if key is None or pc_key is None:
             if not warned:
                 print("not enrolled; run: mellon-ctl.py enroll", file=sys.stderr, flush=True)
                 warned = True
         else:
             try:
                 with socket.create_connection(("127.0.0.1", PORT), timeout=3) as s:
-                    serve(s, key)
+                    serve(s, key, pc_key)
             except OSError:
                 pass
         time.sleep(3)

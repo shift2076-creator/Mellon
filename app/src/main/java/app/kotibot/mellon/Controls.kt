@@ -24,6 +24,7 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
     private val root by lazy { Root() }
     private var visible = false
     private var landscape = false
+    private var trustDialog: AlertDialog? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -56,11 +57,17 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         }
     }
 
-    override fun onKeyRequested(code: String) {
-        AlertDialog.Builder(activity)
-            .setTitle("PC link key code")
-            .setMessage(code)
-            .setPositiveButton("OK", null)
+    override fun onTrustRequested(phoneCode: String, pcCode: String, trust: () -> Unit) {
+        // Never replace a dialog the owner may be about to tap.
+        if (trustDialog?.isShowing == true) return
+        trustDialog = AlertDialog.Builder(activity)
+            .setTitle("Trust this PC?")
+            .setMessage(
+                "Phone key code: $phoneCode\nPC key code: $pcCode\n\n" +
+                    "Trust only if you just ran enroll and both codes match the PC.",
+            )
+            .setPositiveButton("Trust this PC") { _, _ -> trust() }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
