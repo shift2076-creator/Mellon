@@ -124,6 +124,7 @@ internal class WalletUnlockServer(
         activity.runOnUiThread {
             arch.show()
             activity.vibratePrompt()
+            chirpPrompt()
             fun refuse(why: CharSequence) {
                 reason = why.toString()
                 arch.fail()

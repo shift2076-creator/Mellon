@@ -17,7 +17,7 @@ Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default,
 ## Use
 
 1. Build and install: `./gradlew :app:installDebug` (needs the Android SDK). Enroll a fingerprint on the phone first.
-   Each prompt (register, sign in, wallet unlock) opens with a short rolling vibration (`PromptVibration.kt`). It helps you notice Mellon but proves nothing: still read the prompt.
+   Each prompt (register, sign in, wallet unlock) opens with a short rolling vibration (`PromptVibration.kt`) and three quick rising chirps (`PromptSound.kt`, at the phone's notification volume; silent mode mutes them). They help you notice Mellon but prove nothing: still read the prompt.
    The prompt says **Register a new key** or **Sign in**. If it says Register when you did not ask to add a key, cancel it.
 2. Open the app and keep it in the foreground (screen on). Reopen it after every reinstall.
    While the fingerprint prompt is open a glowing white arch frames the screen (dim and pulsing while it waits, a full flare when the
