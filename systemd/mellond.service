@@ -21,6 +21,7 @@ DeviceAllow=/dev/uhid rw
 RestrictAddressFamilies=AF_INET AF_INET6
 # No module loading by the daemon (the "+" modprobe above is exempt).
 ProtectKernelModules=yes
+MemoryDenyWriteExecute=yes
 
 [Install]
 WantedBy=multi-user.target
