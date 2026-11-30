@@ -7,40 +7,40 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * The audible half of Mellon's "roll", for a phone that sits in a cradle: quick rising
- * sweeps, played once as each fingerprint prompt opens. Generated here, so there is no
- * sound file. It follows the phone's notification volume, so silent mode mutes it.
+ * The audible cue, for a phone that sits in a cradle: one soft tone that lifts gently in
+ * pitch, played once as each fingerprint prompt opens. Generated here, so there is no
+ * sound file. It follows the phone's notification volume.
  */
 internal const val CHIRP_RATE = 44_100
-internal const val CHIRP_SWEEPS = 3
-internal const val CHIRP_SWEEP_MS = 180
-internal const val CHIRP_GAP_MS = 50
-internal const val CHIRP_LOW_HZ = 600.0
-internal const val CHIRP_HIGH_HZ = 2_800.0
+internal const val CHIRP_MS = 600
+internal const val CHIRP_LOW_HZ = 520.0
+internal const val CHIRP_HIGH_HZ = 780.0
+internal const val CHIRP_LEVEL = 0.35 // of full scale
 
-private const val FADE_MS = 8 // fade each sweep in and out so it does not click
-private const val PEAK = 0.8 * Short.MAX_VALUE
+private const val FADE_IN_MS = 90
+private const val FADE_OUT_MS = 380
 private const val RELEASE_MARGIN_MS = 500L
 
+/** 0 to 1 along a smooth S-shaped curve, so the tone swells and dies away without an edge. */
+private fun ease(x: Double) = (1 - cos(PI * x.coerceIn(0.0, 1.0))) / 2
+
 internal fun chirpSamples(): ShortArray {
-    val sweep = CHIRP_RATE * CHIRP_SWEEP_MS / 1000
-    val gap = CHIRP_RATE * CHIRP_GAP_MS / 1000
-    val fade = CHIRP_RATE * FADE_MS / 1000
-    val out = ShortArray(CHIRP_SWEEPS * sweep + (CHIRP_SWEEPS - 1) * gap) // gaps stay zero
-    repeat(CHIRP_SWEEPS) { n ->
-        var phase = 0.0
-        for (i in 0 until sweep) {
-            val envelope = min(1.0, min(i, sweep - 1 - i).toDouble() / fade)
-            out[n * (sweep + gap) + i] = (PEAK * envelope * sin(phase)).toInt().toShort()
-            // Exponential glide: pitch climbs by equal musical steps.
-            val hz = CHIRP_LOW_HZ * (CHIRP_HIGH_HZ / CHIRP_LOW_HZ).pow(i.toDouble() / sweep)
-            phase += 2 * PI * hz / CHIRP_RATE
-        }
+    val out = ShortArray(CHIRP_RATE * CHIRP_MS / 1000)
+    val fadeIn = CHIRP_RATE * FADE_IN_MS / 1000.0
+    val fadeOut = CHIRP_RATE * FADE_OUT_MS / 1000.0
+    var phase = 0.0
+    for (i in out.indices) {
+        val envelope = min(ease(i / fadeIn), ease((out.size - 1 - i) / fadeOut))
+        out[i] = (CHIRP_LEVEL * Short.MAX_VALUE * envelope * sin(phase)).toInt().toShort()
+        // Exponential glide: pitch climbs by equal musical steps.
+        val hz = CHIRP_LOW_HZ * (CHIRP_HIGH_HZ / CHIRP_LOW_HZ).pow(i.toDouble() / out.size)
+        phase += 2 * PI * hz / CHIRP_RATE
     }
     return out
 }

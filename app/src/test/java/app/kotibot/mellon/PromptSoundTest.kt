@@ -7,36 +7,37 @@ import kotlin.math.abs
 
 class PromptSoundTest {
     private val samples = chirpSamples()
-    private val sweep = CHIRP_RATE * CHIRP_SWEEP_MS / 1000
-    private val gap = CHIRP_RATE * CHIRP_GAP_MS / 1000
+    private val peak = samples.maxOf { abs(it.toInt()) }
+
+    private fun peakOf(from: Int, until: Int) = (from until until).maxOf { abs(samples[it].toInt()) }
 
     private fun crossings(from: Int, until: Int) =
         (from + 1 until until).count { (samples[it - 1] < 0) != (samples[it] < 0) }
 
     @Test
-    fun chirpIsShortAndLoudWithoutClipping() {
-        assertEquals(CHIRP_SWEEPS * sweep + (CHIRP_SWEEPS - 1) * gap, samples.size)
+    fun toneIsShortAndGentle() {
+        assertEquals(CHIRP_RATE * CHIRP_MS / 1000, samples.size)
         assertTrue(samples.size < CHIRP_RATE) // under a second
-        val peak = samples.maxOf { abs(it.toInt()) }
-        assertTrue(peak > Short.MAX_VALUE / 2 && peak < Short.MAX_VALUE)
+        assertTrue(peak > Short.MAX_VALUE / 5 && peak < Short.MAX_VALUE / 2)
     }
 
     @Test
-    fun eachSweepRisesInPitchAndStartsAndEndsQuiet() {
-        repeat(CHIRP_SWEEPS) { n ->
-            val start = n * (sweep + gap)
-            val quarter = sweep / 4
-            assertTrue(crossings(start + sweep - quarter, start + sweep) > 2 * crossings(start, start + quarter))
-            assertEquals(0, samples[start].toInt())
-            assertEquals(0, samples[start + sweep - 1].toInt())
-        }
+    fun toneSwellsInAndTrailsOff() {
+        val edge = CHIRP_RATE / 50 // 20 ms
+        assertTrue(peakOf(0, edge) < peak / 4)
+        assertTrue(peakOf(samples.size - edge, samples.size) < peak / 20)
+        assertEquals(0, samples.first().toInt())
+        assertEquals(0, samples.last().toInt())
     }
 
     @Test
-    fun gapsAreSilent() {
-        repeat(CHIRP_SWEEPS - 1) { n ->
-            val start = n * (sweep + gap) + sweep
-            assertTrue((start until start + gap).all { samples[it].toInt() == 0 })
+    fun itIsOneSoundThatRises() {
+        val window = CHIRP_RATE / 100 // 10 ms
+        // No break between the swell and the tail.
+        for (start in samples.size / 10 until samples.size * 3 / 4 step window) {
+            assertTrue(peakOf(start, start + window) > peak / 10)
         }
+        val third = samples.size / 3
+        assertTrue(crossings(2 * third, 3 * third) > 1.2 * crossings(0, third))
     }
 }
