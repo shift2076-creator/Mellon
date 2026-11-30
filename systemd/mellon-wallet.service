@@ -9,6 +9,8 @@ Restart=on-failure
 RestartSec=10
 # No privilege gain through setuid or file capabilities.
 NoNewPrivileges=yes
+# Local sockets, the TCP forward and netlink only.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=graphical-session.target
