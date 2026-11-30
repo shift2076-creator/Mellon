@@ -7,6 +7,8 @@ After=graphical-session.target
 ExecStart=/usr/bin/python3 -I -u %h/.local/libexec/mellon-wallet.py watch
 Restart=on-failure
 RestartSec=10
+# No privilege gain through setuid or file capabilities.
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=graphical-session.target
