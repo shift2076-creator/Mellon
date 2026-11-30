@@ -6,6 +6,8 @@ After=mellon-forward.service graphical-session.target
 Environment=MELLON_CTL_PORT=8767
 ExecStart=/usr/bin/python3 %h/.local/libexec/mellon-ctl.py
 Restart=always
+# No privilege gain through setuid or file capabilities.
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=default.target
