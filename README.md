@@ -24,9 +24,11 @@ Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default,
    app's own window behind it.
 3. `adb forward tcp:8766 localabstract:mellon`
 4. `sudo env MELLON_PORT=8766 python3 mellond.py`
-5. Register (origin must match the machine that will check it):
-   `sudo pamu2fcfg -u "$USER" -o pam://$(hostname) -i pam://$(hostname) > ~/.config/Yubico/u2f_keys`
-6. Add `auth sufficient pam_u2f.so cue` above the other `auth` lines in `/etc/pam.d/sudo`. Keep a root shell open while testing; the password stays as fallback.
+5. Register into a root-owned file (origin must match the machine that will check it). From a root shell (`sudo -i`), if `/etc/u2f_mappings` does not exist yet:
+   `pamu2fcfg -u <your-user> -o pam://$(hostname) -i pam://$(hostname) > /etc/u2f_mappings && echo >> /etc/u2f_mappings && chmod 644 /etc/u2f_mappings`
+   Do not use a file your user can write (such as `~/.config/Yubico/u2f_keys`): software running as you could add its own key to it.
+6. Add `auth sufficient pam_u2f.so cue authfile=/etc/u2f_mappings` above the other `auth` lines in `/etc/pam.d/sudo` (and in `/etc/pam.d/polkit-1` if you use the key for permission pop-ups). Back up each file and keep a root shell open while testing; the password stays as fallback.
+   A new app install or app ID means new keys: register again. With a saved key the phone does not know, `sudo` was seen to hang until Ctrl+C.
 
 ## WebAuthn for websites (experimental, `MELLON_CTAP2=1`)
 
