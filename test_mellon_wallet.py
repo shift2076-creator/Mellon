@@ -51,3 +51,29 @@ def test_both_adb_calls_use_the_pinned_serial(forward_env, monkeypatch):
     monkeypatch.setattr(wallet, "exchange", lambda port, request: b"ok")
     assert wallet.with_phone(b"P") == b"ok"
     assert seen == [(["forward", "tcp:0"], "ABC123"), (["forward", "--remove"], "ABC123")]
+
+
+def test_request_code_is_announced_before_the_phone_is_asked():
+    events = []
+
+    class Stop(Exception):
+        pass
+
+    def phone(request):
+        events.append(("phone", request))
+        raise Stop
+
+    with pytest.raises(Stop):
+        wallet.phone_unlock(b"blob", phone, lambda summary, body: events.append(("note", body)))
+    assert [e[0] for e in events] == ["note", "phone"]
+    public = events[1][1][1 + 2 + len(b"blob") + 2:]
+    assert events[0][1].endswith(wallet.short_code(public))
+
+
+@pytest.mark.parametrize("error", [OSError("no busctl"), subprocess.TimeoutExpired("busctl", 20)])
+def test_a_failed_notification_is_ignored(monkeypatch, error):
+    def broken(*args):
+        raise error
+
+    monkeypatch.setattr(wallet, "busctl", broken)
+    wallet.notify("s", "b")

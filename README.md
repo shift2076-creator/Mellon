@@ -75,6 +75,8 @@ app (@mellon-ctl) <- adb forward tcp:8767 -> mellon-ctl.py (user service) -> wpc
 
 `mellon-wallet.py` unlocks KDE Wallet with the phone fingerprint. The wallet key stays on the PC only in encrypted form (`~/.config/mellon/wallet.json`), openable by a phone Keystore key; it is in the clear on the PC during an unlock. Needs the Python `cryptography` package and `adb`.
 
+Each unlock request shows its **request code** in a desktop notification; the phone prompt must show the same code. Cancel a wallet prompt that has no matching notification. This only helps you notice an unexpected request: software running as you can post its own notification, so it does not protect against malware in your account.
+
 ```sh
 install -Dm 755 mellon-wallet.py ~/.local/libexec/mellon-wallet.py
 python3 -I ~/.local/libexec/mellon-wallet.py enroll

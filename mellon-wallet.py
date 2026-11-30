@@ -143,12 +143,24 @@ def with_phone(request: bytes) -> bytes:
                        timeout=20, env=env)
 
 
-def phone_unlock(blob: bytes, phone=with_phone) -> bytes:
+def notify(summary: str, body: str):
+    """Desktop notification, best effort: a failure never blocks the unlock."""
+    try:
+        busctl("call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+               "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+               "Mellon", "0", "dialog-password", summary, body, "0", "0", "60000")
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def phone_unlock(blob: bytes, phone=with_phone, announce=notify) -> bytes:
     """Ask the phone to open the blob; the reply is encrypted to a one-time key."""
     one_time = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     public = one_time.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-    print(f"Touch the sensor if the phone shows request code {short_code(public)}")
+    code = short_code(public)
+    print(f"Touch the sensor if the phone shows request code {code}")
+    announce("Mellon wallet unlock", f"Touch the sensor only if the phone shows code {code}")
     reply = phone(b"U" + field(blob) + field(public))
     key = one_time.decrypt(reply, OAEP)
     if len(key) != KEY_SIZE:
