@@ -27,6 +27,9 @@ RDESC = bytes.fromhex(
     "06d0f10901a1010920150026ff007508954081020921150026ff00750895409102c0")
 UHID_SIZE = 4376
 WAIT = 30  # seconds to wait for a fingerprint before giving up
+# Set by systemd (RuntimeDirectory=). A recently touched "waiting" file there tells the
+# tray that the phone is asking for a finger. It holds nothing.
+RUNTIME = os.environ.get("RUNTIME_DIRECTORY")
 
 
 def _head(major, n):
@@ -340,6 +343,23 @@ class Ctap:
         return cbor_encode({1: {"id": kid, "type": "public-key"}, 2: auth, 3: body[5:]})
 
 
+def mark_waiting(apdu, reply):
+    """Note whether a register or sign-in is waiting for the fingerprint. Check-only
+    requests (P1 7) answer 0x6985 without prompting, so they say nothing."""
+    if not RUNTIME or len(apdu) < 3 or apdu[1] not in (1, 2) or apdu[1:3] == b"\x02\x07":
+        return
+    path = os.path.join(RUNTIME, "waiting")
+    try:
+        if reply[-2:] == b"\x69\x85":
+            with open(path, "a"):
+                os.utime(path)
+        elif os.path.exists(path):
+            os.unlink(path)
+    except OSError as e:  # the tray hint must never break the key
+        if DEBUG:
+            print("waiting file:", e, file=sys.stderr, flush=True)
+
+
 def phone(apdu):
     with socket.create_connection(PHONE, timeout=5) as s:
         s.sendall(struct.pack(">H", len(apdu)) + apdu)
@@ -353,6 +373,7 @@ def phone(apdu):
         raise OSError("short read from phone")
     if DEBUG:
         print("apdu", apdu.hex()[:60], "->", body.hex()[:60], file=sys.stderr, flush=True)
+    mark_waiting(apdu, body)
     return body
 
 

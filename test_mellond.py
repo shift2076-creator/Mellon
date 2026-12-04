@@ -393,3 +393,24 @@ def test_read_report_times_out_and_unwraps_output_events():
     finally:
         os.close(r)
         os.close(w)
+
+
+def test_waiting_file_follows_the_fingerprint_prompt(tmp_path, monkeypatch):
+    import mellond
+
+    monkeypatch.setattr(mellond, "RUNTIME", str(tmp_path))
+    waiting = tmp_path / "waiting"
+    asking, done = b"\x69\x85", b"\x90\x00"
+    mellond.mark_waiting(bytes([0, 2, 7]), asking)  # check-only: no prompt on the phone
+    mellond.mark_waiting(bytes([0, 3, 0]), asking)  # version: not a prompt
+    assert not waiting.exists()
+    mellond.mark_waiting(bytes([0, 2, 3]), asking)
+    assert waiting.exists()
+    mellond.mark_waiting(bytes([0, 2, 7]), done)  # another client checking changes nothing
+    assert waiting.exists()
+    mellond.mark_waiting(bytes([0, 2, 3]), done)
+    assert not waiting.exists()
+    mellond.mark_waiting(bytes([0, 1, 3]), asking)
+    assert waiting.exists()
+    monkeypatch.setattr(mellond, "RUNTIME", str(tmp_path / "missing"))
+    mellond.mark_waiting(bytes([0, 1, 3]), asking)  # an unwritable place is ignored

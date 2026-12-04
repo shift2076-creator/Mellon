@@ -4,6 +4,9 @@ After=local-fs.target
 
 [Service]
 Environment=MELLON_PORT=8766
+# /run/mellon: the tray reads there whether a fingerprint is being asked for.
+RuntimeDirectory=mellon
+RuntimeDirectoryMode=0755
 # The daemon gets no capabilities; "+" lets only modprobe keep them.
 CapabilityBoundingSet=
 ExecStartPre=-+/usr/sbin/modprobe uhid
