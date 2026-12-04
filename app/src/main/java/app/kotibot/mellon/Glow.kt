@@ -5,7 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 
-/** The neon look shared by the fingerprint arch, the dials and the system gauges. */
+/** The neon look shared by the dials and the system gauges. */
 internal object Glow {
     /** Stroke layers in dp, widest first; the last one is the bright core. */
     val WIDTHS_DP = floatArrayOf(26f, 18f, 12f, 7f, 3.4f)
