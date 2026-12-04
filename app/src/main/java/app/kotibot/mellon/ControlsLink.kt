@@ -1,12 +1,10 @@
 package app.kotibot.mellon
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.net.LocalSocket
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import androidx.core.content.edit
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.OutputStream
@@ -16,7 +14,6 @@ import java.util.concurrent.Executors
 
 private const val HANDSHAKE_LIMIT_MS = 10_000L
 private const val MAX_HELLO = 512
-private const val PINNED_PC = "pc-key"
 
 /**
  * The `@mellon-ctl` socket the PC connects to. One per process, so a recreated
@@ -48,13 +45,12 @@ internal object ControlsLink : PhoneSocket.Handler {
 
     private var current: LocalSocket? = null
     @Volatile private var out: OutputStream? = null
-    private lateinit var prefs: SharedPreferences
 
     var listener: Listener? = null // UI thread only
 
     /** Starts the server if it is not running. */
     fun start(context: Context) {
-        prefs = context.applicationContext.getSharedPreferences("link", Context.MODE_PRIVATE)
+        TrustedPc.init(context)
         socket.attach(this)
     }
 
@@ -92,7 +88,7 @@ internal object ControlsLink : PhoneSocket.Handler {
     private fun handshake(input: BufferedReader, output: OutputStream): Boolean {
         when (val hello = readBoundedLine(input, MAX_HELLO)?.let(::parseHello)) {
             is Hello.Auth -> {
-                val pinned = prefs.getString(PINNED_PC, null)?.let(Base64.getDecoder()::decode)
+                val pinned = TrustedPc.der()
                 if (pinned == null) {
                     Log.w(TAG, "no trusted PC yet; run mellon-ctl.py enroll")
                     output.line("NO")
@@ -114,7 +110,7 @@ internal object ControlsLink : PhoneSocket.Handler {
                 val pcKey = hello.pcKey
                 ui.post {
                     listener?.onTrustRequested(shortCode(phoneKey), shortCode(pcKey)) {
-                        prefs.edit { putString(PINNED_PC, encode(pcKey)) }
+                        TrustedPc.pin(pcKey)
                     }
                 }
             }

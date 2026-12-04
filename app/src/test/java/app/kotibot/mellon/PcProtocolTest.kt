@@ -78,6 +78,28 @@ class PcProtocolTest {
     }
 
     @Test
+    fun walletMessageAcceptsOnlyTheTrustedPcAndRejectsSplicing() {
+        val pc = KeyPairGenerator.getInstance("EC").run {
+            initialize(ECGenParameterSpec("secp256r1"))
+            generateKeyPair()
+        }
+        val blob = byteArrayOf(1, 2, 3)
+        val replyKey = byteArrayOf(4, 5)
+        val sig = java.security.Signature.getInstance("SHA256withECDSA").run {
+            initSign(pc.private)
+            update(walletMessage(blob, replyKey))
+            sign()
+        }
+        assertTrue(signedByPc(pc.public.encoded, walletMessage(blob, replyKey), sig))
+        assertFalse(signedByPc(pcKey, walletMessage(blob, replyKey), sig)) // not the trusted PC
+        // Moving the boundary between blob and replyKey must not produce the same signed bytes.
+        assertFalse(
+            walletMessage(byteArrayOf(1, 2), byteArrayOf(3, 4, 5))
+                .contentEquals(walletMessage(blob, replyKey)),
+        )
+    }
+
+    @Test
     fun track() {
         assertEquals(
             PcMessage.Track("playing", "Song", "Band", canNext = false),

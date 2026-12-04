@@ -43,8 +43,11 @@ internal const val BUSY_REPLY = "busy: another fingerprint prompt is open"
  * fingerprint per use. Answers on @mellon-wallet (a [PhoneSocket]: adb only).
  *
  * Request 'P': show the key code and return the public key.
- * Request 'U' + blob + one-time PC public key: after the fingerprint, return the
- * wallet key re-encrypted to the PC key. Fields are 2-byte length + bytes.
+ * Request 'U' + blob + one-time PC public key + a signature over both from the PC key
+ * the owner trusted in `ControlsLink` ([walletMessage]): after the fingerprint, return the
+ * wallet key re-encrypted to the PC key. Fields are 2-byte length + bytes. An unsigned or
+ * wrongly signed request is refused before any prompt is shown, so only the trusted PC can
+ * make the phone ask for a fingerprint at all.
  * Reply: status byte (0 = ok) + one field.
  */
 internal class WalletUnlockServer(
@@ -64,6 +67,12 @@ internal class WalletUnlockServer(
                 'U' -> {
                     val blob = input.readField()
                     val replyKey = input.readField()
+                    val sig = input.readField()
+                    val pinned = TrustedPc.der()
+                        ?: throw IllegalStateException("no trusted PC yet; run mellon-ctl.py enroll")
+                    check(signedByPc(pinned, walletMessage(blob, replyKey), sig)) {
+                        "not the trusted PC"
+                    }
                     unlock(blob, replyKey).also { ok = true }
                 }
                 else -> "unknown request".encodeToByteArray()

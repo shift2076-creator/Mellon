@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         arch = AuthArchView(this).also { add(it) } // glowing arch over the controls while the prompt is open
         setContentView(root)
         prefs = getSharedPreferences("m", MODE_PRIVATE)
+        TrustedPc.init(this) // wallet unlock needs it; ControlsLink.start() below would do it too
         apduSocket.attach(apdus)
         walletSocket.attach(wallet)
         ControlsLink.start(this) // does nothing more if already serving

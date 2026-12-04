@@ -40,6 +40,15 @@ internal fun linkMessage(nonce: ByteArray): ByteArray =
 internal fun pcMessage(pcNonce: ByteArray, phoneNonce: ByteArray): ByteArray =
     "mellon-ctl-pc-v1\u0000".encodeToByteArray() + pcNonce + phoneNonce
 
+/**
+ * What the PC's key signs before a wallet-unlock request: only the PC the owner already
+ * trusted (via `ControlsLink` enrollment) can make `@mellon-wallet` show a fingerprint prompt.
+ * Length-prefixed so two different (blob, replyKey) pairs can never sign the same bytes.
+ */
+internal fun walletMessage(blob: ByteArray, replyKey: ByteArray): ByteArray =
+    "mellon-wallet-v1\u0000".encodeToByteArray() +
+        bigEndian(blob.size, 2) + blob + bigEndian(replyKey.size, 2) + replyKey
+
 private fun publicKeyFrom(der: ByteArray) =
     KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
 

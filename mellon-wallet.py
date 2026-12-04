@@ -3,11 +3,13 @@
 import base64, getpass, hashlib, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
 WALLET_DIR = os.path.expanduser("~/.local/share/kwalletd")
 CONFIG = os.path.expanduser("~/.config/mellon/wallet.json")
 FORWARD_ENV = os.path.expanduser("~/.config/mellon/forward.env")  # shared with mellon-forward
+PC_KEY_FILE = os.path.expanduser("~/.config/mellon/ctl-pc.key")  # shared with mellon-ctl.py
+WALLET_LABEL = b"mellon-wallet-v1\0"  # must match walletMessage() in the app
 COLLECTION = "/org/freedesktop/secrets/collection/kdewallet"
 SERVICE = "org.freedesktop.secrets"
 KEY_SIZE = SALT_SIZE = 56
@@ -86,6 +88,22 @@ def phone_away(message: str):
 
 def field(data: bytes) -> bytes:
     return struct.pack(">H", len(data)) + data
+
+
+def wallet_message(blob: bytes, reply_key: bytes) -> bytes:
+    """What the PC's link key signs, so only the PC the phone already trusts (enrolled
+    with mellon-ctl.py) can make a 'U' request reach a fingerprint prompt."""
+    return WALLET_LABEL + field(blob) + field(reply_key)
+
+
+def load_pc_key():
+    """This PC's private link key (made by mellon-ctl.py enroll), or None."""
+    try:
+        with open(PC_KEY_FILE, "rb") as f:
+            key = serialization.load_pem_private_key(f.read(), password=None)
+    except (OSError, ValueError, TypeError):
+        return None
+    return key if isinstance(key, ec.EllipticCurvePrivateKey) else None
 
 
 def exchange(port: int, request: bytes) -> bytes:
@@ -172,16 +190,21 @@ def dismiss(note):
         pass
 
 
-def phone_unlock(blob: bytes, phone=with_phone, announce=notify, retract=dismiss) -> bytes:
+def phone_unlock(blob: bytes, phone=with_phone, announce=notify, retract=dismiss,
+                 pc_key=load_pc_key) -> bytes:
     """Ask the phone to open the blob; the reply is encrypted to a one-time key."""
+    pc = pc_key()
+    if pc is None:
+        sys.exit("STOP: not enrolled as a trusted PC. Run: mellon-ctl.py enroll")
     one_time = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     public = one_time.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    sig = pc.sign(wallet_message(blob, public), ec.ECDSA(hashes.SHA256()))
     code = short_code(public)
     print(f"Touch the sensor if the phone shows request code {code}")
     note = announce("Mellon wallet unlock", f"Touch the sensor only if the phone shows code {code}")
     try:
-        reply = phone(b"U" + field(blob) + field(public))
+        reply = phone(b"U" + field(blob) + field(public) + field(sig))
     except SystemExit as stop:
         if stop.code == PHONE_AWAY:  # busy or unreachable: no prompt matches this code
             retract(note)

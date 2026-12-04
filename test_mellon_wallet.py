@@ -5,10 +5,14 @@ import subprocess
 import threading
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 spec = importlib.util.spec_from_file_location("wallet", "mellon-wallet.py")
 wallet = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wallet)
+
+PC = ec.generate_private_key(ec.SECP256R1())
 
 
 @pytest.fixture
@@ -67,10 +71,40 @@ def test_request_code_is_announced_before_the_phone_is_asked():
         raise Stop
 
     with pytest.raises(Stop):
-        wallet.phone_unlock(b"blob", phone, lambda summary, body: events.append(("note", body)))
+        wallet.phone_unlock(b"blob", phone, lambda summary, body: events.append(("note", body)),
+                            pc_key=lambda: PC)
     assert [e[0] for e in events] == ["note", "phone"]
-    public = events[1][1][1 + 2 + len(b"blob") + 2:]
+    rest = events[1][1][1 + 2 + len(b"blob"):]  # past 'U' and the blob field
+    public_size = struct.unpack(">H", rest[:2])[0]
+    public = rest[2:2 + public_size]
     assert events[0][1].endswith(wallet.short_code(public))
+
+
+def test_an_unenrolled_pc_never_contacts_the_phone():
+    calls = []
+    with pytest.raises(SystemExit, match="not enrolled as a trusted PC"):
+        wallet.phone_unlock(b"blob", lambda request: calls.append(request), pc_key=lambda: None)
+    assert calls == []
+
+
+def test_the_request_is_signed_so_the_app_can_check_it_is_this_pc():
+    public = b"\x01\x02\x03"  # stands in for the one-time RSA key's DER bytes
+    message = wallet.wallet_message(b"blob", public)
+    assert message == wallet.WALLET_LABEL + wallet.field(b"blob") + wallet.field(public)
+    sig = PC.sign(message, ec.ECDSA(hashes.SHA256()))
+    PC.public_key().verify(sig, message, ec.ECDSA(hashes.SHA256()))  # as the app's signedByPc() would
+    # A different split of the same bytes must not verify: length-prefixing must disambiguate it.
+    with pytest.raises(Exception):
+        PC.public_key().verify(sig, wallet.wallet_message(b"blo", b"b" + public), ec.ECDSA(hashes.SHA256()))
+
+
+def test_load_pc_key_reads_the_file_mellon_ctl_py_writes(tmp_path, monkeypatch):
+    path = tmp_path / "ctl-pc.key"
+    monkeypatch.setattr(wallet, "PC_KEY_FILE", str(path))
+    assert wallet.load_pc_key() is None
+    path.write_bytes(PC.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()))
+    assert wallet.load_pc_key().private_numbers().private_value == PC.private_numbers().private_value
 
 
 @pytest.mark.parametrize("error", [OSError("no busctl"), subprocess.TimeoutExpired("busctl", 20)])
@@ -123,7 +157,7 @@ def test_notification_is_closed_only_when_no_prompt_was_shown(status, retracted)
         raise SystemExit(status)
 
     with pytest.raises(SystemExit):
-        wallet.phone_unlock(b"blob", phone, lambda s, b: 42, closed.append)
+        wallet.phone_unlock(b"blob", phone, lambda s, b: 42, closed.append, pc_key=lambda: PC)
     assert closed == retracted
 
 
