@@ -7,7 +7,7 @@ import android.widget.LinearLayout
 import android.widget.Space
 import androidx.annotation.DrawableRes
 
-/** Page 2: shut down, lock, log off and wake PC above restart and sleep. */
+/** Page 2: shut down, lock and log off above restart and sleep. */
 internal class ControlsSession(private val context: Context, private val send: (String) -> Unit) {
     private val lock = button(R.drawable.ic_lock, "Lock", MellonColors.BLUE, "LOCK")
     private val sleep = button(R.drawable.ic_sleep, "Sleep", MellonColors.BLUE, "SLEEP")
@@ -16,13 +16,8 @@ internal class ControlsSession(private val context: Context, private val send: (
     private val shutDown =
         button(R.drawable.ic_power, "Shut down", MellonColors.ORANGE, "SHUTDOWN", "Shut down the PC?")
 
-    // Doesn't go through ControlsLink/send: it has to work while the PC is asleep or off.
-    // Tap wakes it (or asks for its MAC address the first time); long-press edits the MAC.
-    private val wakePc = SessionButtonView(context, R.drawable.ic_power, "Wake PC", MellonColors.BLUE)
-        .also { WakeOnLanButton(context).attach(it) }
-
     /**
-     * Fills [page]: four small buttons over two large ones. The large pair sits where
+     * Fills [page]: three small buttons over two large ones. The large pair sits where
      * page 1 has its dials (portrait) and is the same size.
      */
     fun arrange(page: LinearLayout, landscape: Boolean) {
@@ -34,11 +29,10 @@ internal class ControlsSession(private val context: Context, private val send: (
         )
 
         val glyph = context.dp(if (landscape) LANDSCAPE_GLYPH_DP else PORTRAIT_GLYPH_DP).toFloat()
-        listOf(shutDown, lock, logOff, wakePc, restart, sleep).forEach { it.iconSize = glyph }
+        listOf(shutDown, lock, logOff, restart, sleep).forEach { it.iconSize = glyph }
 
-        // Smaller than the three-button row's 91/140 dp: a fourth circle needs the room.
-        val circle = context.dp(if (landscape) 120 else 78)
-        val compact = listOf(shutDown, lock, logOff, wakePc)
+        val circle = context.dp(if (landscape) 140 else 91)
+        val compact = listOf(shutDown, lock, logOff)
         compact.forEach { it.compactDiameter = circle.toFloat() }
         val small = context.row(*compact.toTypedArray()) { view ->
             place(view, circle, circle + context.dp(36)) {

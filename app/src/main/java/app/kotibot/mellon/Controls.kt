@@ -21,6 +21,8 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         updatePolling()
     }
     private val dots = PageIndicatorView(activity) { pager.go(it) }
+    private val profile = PcProfile(activity)
+    private val offline = OfflinePcView(activity)
     private val root by lazy { Root() }
     private var visible = false
     private var landscape = false
@@ -37,24 +39,39 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         pages.forEach { pager.addView(it, MATCH, MATCH) }
         root.place(pager, MATCH, 0, 1f)
         root.place(dots, MATCH, activity.dp(24))
+        root.place(offline, MATCH, 0, 1f)
+        offline.setShown(false) // corrected to the real state once attached, below
         arrange(activity.resources.configuration)
         return root
     }
 
     override fun onConnected() {
+        profile.recordSeenNow()
+        showOffline(false)
         ControlsLink.send("GET")
         requestUpdates()
     }
 
-    override fun onDisconnected() = nowPlaying.show(PcMessage.Track())
+    override fun onDisconnected() {
+        nowPlaying.show(PcMessage.Track())
+        showOffline(true)
+    }
 
     override fun onMessage(message: PcMessage) {
+        profile.recordSeenNow() // any traffic means the PC is still there
         when (message) {
             is PcMessage.Track -> nowPlaying.show(message)
             is PcMessage.Stats -> nowPlaying.showStats(message.json)
             is PcMessage.Levels -> volume.show(message)
             PcMessage.Failed -> Toast.makeText(activity, "PC: command failed", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Swaps the pager/dots for the offline screen (or back), rather than adding a page for it. */
+    private fun showOffline(show: Boolean) {
+        offline.setShown(show)
+        pager.visibility = if (show) View.GONE else View.VISIBLE
+        dots.visibility = if (show) View.GONE else View.VISIBLE
     }
 
     override fun onTrustRequested(phoneCode: String, pcCode: String, trust: () -> Unit) {
@@ -121,6 +138,7 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             ControlsLink.listener = this@Controls
+            showOffline(!ControlsLink.connected) // no onConnected()/onDisconnected() replay
         }
 
         override fun onDetachedFromWindow() {

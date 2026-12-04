@@ -48,6 +48,14 @@ internal object ControlsLink : PhoneSocket.Handler {
 
     var listener: Listener? = null // UI thread only
 
+    /**
+     * True once a PC has proved itself and is still connected. For a [Listener] that attaches
+     * after the fact (e.g. the Activity was recreated while the PC stayed connected): no
+     * [Listener.onConnected] is replayed, so check this once instead of assuming disconnected.
+     */
+    val connected: Boolean
+        get() = synchronized(session) { current != null }
+
     /** Starts the server if it is not running. */
     fun start(context: Context) {
         TrustedPc.init(context)
