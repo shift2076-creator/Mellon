@@ -29,7 +29,7 @@ def test_files(tmp_path):
     ls.change("enable", *paths)
     assert service.read_text() == ls.BLOCK + STOCK and service.stat().st_mode & 0o777 == 0o644
     ls.change("disable", *paths)
-    assert service.read_text() == STOCK and vendor.read_text() == STOCK
+    assert not service.exists() and vendor.read_text() == STOCK  # same as vendor: dropped
 
 
 def test_a_file_without_auth_lines_is_left_alone():
