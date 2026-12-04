@@ -171,10 +171,10 @@ def test_widget_and_helper_agree():
         assert os.path.exists(os.path.join(base, "contents", "icons", f"badge-{state}.svg"))
 
 
-def test_tray_mark_keeps_only_the_second_and_fourth_rings():
+def test_tray_mark_keeps_three_layers():
     root = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(root, "app/src/main/java/app/kotibot/mellon/MellonMark.kt")) as f:
         app = re.findall(r'"(M[^"]*)"', f.read())[:7]  # outside to centre
     with open(os.path.join(root, "plasmoid/app.kotibot.mellon.tray/contents/icons/mark.svg")) as f:
         tray = re.findall(r' d="([^"]*)"', f.read())
-    assert tray == [app[1], app[2], app[5]]
+    assert tray == [app[0], app[3], app[4], app[6]]  # outer, third (two strokes), centre
