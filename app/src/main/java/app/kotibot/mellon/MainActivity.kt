@@ -1,6 +1,7 @@
 package app.kotibot.mellon
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.SharedPreferences
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -10,6 +11,7 @@ import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -36,8 +38,11 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     private lateinit var arch: AuthArchView
 
+    private val host = ActivityPromptHost(this)
+    private val screen = PromptScreen(host)
+
     private val apdus = PhoneSocket.Handler(::answerApdu)
-    private val wallet by lazy { WalletUnlockServer(this, arch) }
+    private val wallet by lazy { WalletUnlockServer(this, arch, screen) }
 
     // Guarded by [lock]; hosts poll every ~100 ms, so keep this tiny.
     private val lock = Any()
@@ -63,7 +68,24 @@ class MainActivity : Activity() {
         ControlsLink.start(this) // does nothing more if already serving
     }
 
+    override fun onResume() {
+        super.onResume()
+        host.resumed = true
+        screen.onResume()
+    }
+
+    override fun onPause() {
+        host.resumed = false
+        super.onPause()
+    }
+
+    /** Over the lock screen only the system's fingerprint prompt takes input, not the controls. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+            super.dispatchTouchEvent(event)
+
     override fun onDestroy() {
+        screen.destroy()
         apduSocket.detach(apdus)
         walletSocket.detach(wallet)
         synchronized(lock) {
@@ -200,7 +222,9 @@ class MainActivity : Activity() {
             cancel = cs
             state = 0
             approved = null
-            runOnUiThread { prompt(s, mine, cs) }
+            runOnUiThread {
+                screen.open(mine, expire = { cs.cancel() }) { prompt(s, mine, cs) }
+            }
             return 0
         }
     }
@@ -241,6 +265,7 @@ class MainActivity : Activity() {
                 approved = s
                 PromptTurn.shared.release(lock)
                 if (st == 1) arch.flare() else arch.fail() // always on the UI thread (main executor)
+                screen.done(mine, accepted = st == 1)
             }
         }
     }

@@ -49,6 +49,7 @@ internal const val BUSY_REPLY = "busy: another fingerprint prompt is open"
 internal class WalletUnlockServer(
     private val activity: Activity,
     private val arch: AuthArchView,
+    private val screen: PromptScreen,
 ) : PhoneSocket.Handler {
 
     private val ks by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
@@ -137,36 +138,41 @@ internal class WalletUnlockServer(
         var unlocked: Cipher? = null
         var reason = "timed out"
         activity.runOnUiThread {
-            arch.show()
-            activity.vibratePrompt()
-            chirpPrompt()
-            fun refuse(why: CharSequence) {
-                reason = why.toString()
-                arch.fail()
-                finished.countDown()
-            }
-            BiometricPrompt.Builder(activity)
-                .setTitle("Unlock KDE Wallet")
-                .setSubtitle("Request code $code")
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                .setNegativeButton("Cancel", activity.mainExecutor) { _, _ -> refuse("cancelled") }
-                .build()
-                .authenticate(BiometricPrompt.CryptoObject(cipher), cancel, activity.mainExecutor,
-                    object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            unlocked = result.cryptoObject?.cipher
-                            arch.flare()
-                            finished.countDown()
-                        }
+            screen.open(cancel, expire = { cancel.cancel() }) {
+                arch.show()
+                activity.vibratePrompt()
+                chirpPrompt()
+                fun refuse(why: CharSequence) {
+                    reason = why.toString()
+                    arch.fail()
+                    screen.done(cancel, accepted = false)
+                    finished.countDown()
+                }
+                BiometricPrompt.Builder(activity)
+                    .setTitle("Unlock KDE Wallet")
+                    .setSubtitle("Request code $code")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                    .setNegativeButton("Cancel", activity.mainExecutor) { _, _ -> refuse("cancelled") }
+                    .build()
+                    .authenticate(BiometricPrompt.CryptoObject(cipher), cancel, activity.mainExecutor,
+                        object : BiometricPrompt.AuthenticationCallback() {
+                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                unlocked = result.cryptoObject?.cipher
+                                arch.flare()
+                                screen.done(cancel, accepted = true)
+                                finished.countDown()
+                            }
 
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
-                            refuse(errString)
-                    })
+                            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
+                                refuse(errString)
+                        })
+            }
         }
         if (!finished.await(60, TimeUnit.SECONDS)) {
             activity.runOnUiThread {
                 cancel.cancel()
                 arch.fail()
+                screen.done(cancel, accepted = false)
             }
         }
         return unlocked ?: throw IllegalStateException(reason)

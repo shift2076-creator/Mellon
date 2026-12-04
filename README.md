@@ -20,7 +20,8 @@ Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default,
 1. Build and install: `./gradlew :app:installDebug` (needs the Android SDK). Enroll a fingerprint on the phone first.
    Each prompt (register, sign in, wallet unlock) opens with a short rolling vibration (`PromptVibration.kt`) and one soft rising tone (`PromptSound.kt`, at the phone's notification volume). They help you notice Mellon but prove nothing: still read the prompt.
    The prompt says **Register a new key** or **Sign in**. If it says Register when you did not ask to add a key, cancel it.
-2. Open the app and keep it in the foreground (screen on). Reopen it after every reinstall.
+2. Open the app and keep it in the foreground. Reopen it after every reinstall.
+   The screen may be off or locked: a request turns it on and shows the fingerprint prompt over the lock screen, and your finger approves it without unlocking the phone. The lock screen returns when the prompt ends, or after 60 s unanswered. While the phone is locked, Mellon's own screen ignores touches. A dialog that was already open when the phone locked is not covered by that.
    Optional, for a phone dedicated to Mellon: choose Mellon as the home app (Android Settings > Apps > Default apps > Home app) so it opens after a restart, once the phone is unlocked. Settings stays reachable from the notification shade. To undo, choose the previous home app there; with adb: `adb shell am start -a android.settings.HOME_SETTINGS`.
    While the fingerprint prompt is open the app icon glows large above it (dim and pulsing while it waits, a full flare when the
    finger is accepted, a short flicker on cancel or error). The system dialog itself cannot be restyled, so `AuthArchView.kt` draws this in the
@@ -123,8 +124,8 @@ If the icon does not appear, enable **Mellon** in the system tray settings. Remo
 
 ## Troubleshooting
 
-- `FIDO_ERR_RX` or a silent fall-through to the password: phone asleep or app not on screen, app not running, no forward, or daemon down. Check `adb logcat -d -s mellon` and `systemctl status mellond`.
-- `Caller is not foreground` in logcat: wake and unlock the phone and open the app.
+- `FIDO_ERR_RX` or a silent fall-through to the password: app not on screen, app not running, no forward, or daemon down. Check `adb logcat -d -s mellon` and `systemctl status mellond`.
+- `Caller is not foreground` in logcat: unlock the phone and open the app. After a restart nothing works until the first unlock.
 - `PreAuthInfo ... Status: 7`: no fingerprint enrolled. Enrolling another finger later invalidates the keys; register again.
 - Probe the phone link: send APDU `00 03 00 00` (length-prefixed) to the port; expect `U2F_V2` + `9000`.
 
@@ -132,6 +133,8 @@ If the icon does not appear, enable **Mellon** in the system tray settings. Remo
 
 - `@mellon`, `@mellon-ctl` and `@mellon-wallet` accept adb connections only. Anything on the PC that can use the forward can still reach them; every signature needs your fingerprint.
 - Unlocked bootloader means nothing attests the OS: "device present + fingerprint", not attested hardware.
-- Transport is adb over USB; the app must stay in the foreground.
+- Transport is adb over USB; Mellon must be the app on screen, even while the screen is off.
+- Any request reaching the phone can light the screen and show Mellon over the lock screen until the prompt ends.
+- The tray widget still reports a dark screen as needing attention.
 
 Tests: `python3 -m pytest`
