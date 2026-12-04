@@ -21,6 +21,9 @@ android {
 
     buildTypes {
         release {
+            // Not debuggable. Signed with this machine's debug key so it updates an
+            // installed build and keeps its keys; published builds need their own key.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
