@@ -171,10 +171,12 @@ def test_widget_and_helper_agree():
         assert os.path.exists(os.path.join(base, "contents", "icons", f"badge-{state}.svg"))
 
 
-def test_tray_mark_keeps_three_layers():
-    root = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(root, "app/src/main/java/app/kotibot/mellon/MellonMark.kt")) as f:
-        app = re.findall(r'"(M[^"]*)"', f.read())[:7]  # outside to centre
-    with open(os.path.join(root, "plasmoid/app.kotibot.mellon.tray/contents/icons/mark.svg")) as f:
-        tray = re.findall(r' d="([^"]*)"', f.read())
-    assert tray == [app[0], app[3], app[4], app[6]]  # outer, third (two strokes), centre
+def test_tray_mark_is_a_single_colour_icon_with_its_licence():
+    icons = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "plasmoid", "app.kotibot.mellon.tray", "contents", "icons")
+    with open(os.path.join(icons, "mark.svg")) as f:
+        svg = f.read()
+    assert 'viewBox="0 0 256 256"' in svg and 'fill="#000000"' in svg
+    assert svg.count("<path ") == 1 and "Phosphor" in svg
+    with open(os.path.join(icons, "LICENSE.phosphor")) as f:
+        assert "Copyright (c) 2023 Phosphor Icons" in f.read()

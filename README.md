@@ -104,7 +104,7 @@ The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`,
 
 ## Tray widget (KDE Plasma 6)
 
-An icon in the system tray that says whether `sudo` will reach the phone, and why not if it will not: **ready**, **needs attention** (triangle badge), **no phone** (struck through) or **service problem** (cross badge). The popup lists the phone, the app, `mellond`, the forward and, where installed, the controls, wallet and `mellon-sudo-agent` services. Buttons: show Mellon on the phone (wakes the screen; it cannot unlock it), unlock the wallet, open a server shell (one per `Host` name in `~/.ssh/mellon-sudo.conf`, if present), restart services, view the log, settings (notifications, check interval).
+A fingerprint icon in the system tray that says whether `sudo` will reach the phone, and why not if it will not: **ready**, **needs attention** (triangle badge), **no phone** (struck through) or **service problem** (cross badge). The popup lists the phone, the app, `mellond`, the forward and, where installed, the controls, wallet and `mellon-sudo-agent` services. Buttons: show Mellon on the phone (wakes the screen; it cannot unlock it), unlock the wallet, open a server shell (one per `Host` name in `~/.ssh/mellon-sudo.conf`, if present), restart services, view the log, settings (notifications, check interval).
 
 ```sh
 install -Dm 755 mellon-status.py ~/.local/libexec/mellon-status.py
@@ -117,6 +117,7 @@ If the icon does not appear, enable **Mellon** in the system tray settings. Remo
 - Checking never asks the phone for anything: it reads `systemctl`, `adb devices`, `dumpsys` over `adb`, the agent's key list and the wallet's locked flag. `adb` is only called while `mellon-forward` is up.
 - "Service running" for the controls means the service is up, not that the phone and PC have finished their handshake.
 - **Restart services** restarts the user services (the wallet watcher may then ask for your fingerprint if the wallet is locked). It touches `mellond` only when that is down, which brings up a permission prompt.
+- The tray icon is the `fingerprint` glyph from [Phosphor Icons](https://github.com/phosphor-icons/core) (MIT; licence beside it in `plasmoid/`). The popup shows the app's own mark.
 - The icon is a convenience. Software running as you could imitate it, so it proves nothing about security.
 - Not shown yet: "waiting for fingerprint" (needs `mellond` to report it).
 
