@@ -16,11 +16,9 @@ class ControlsLayoutLogicTest {
     }
 
     @Test
-    fun gaugesPollOnBothPagesInPortraitOnly() {
-        assertEquals(listOf("NOW", "STATS"), pollCommands(true, 0, false))
-        assertEquals(listOf("STATS"), pollCommands(true, 1, false))
-        assertEquals(listOf("NOW"), pollCommands(true, 0, true))
-        assertEquals(emptyList<String>(), pollCommands(true, 1, true))
-        assertEquals(emptyList<String>(), pollCommands(false, 0, false))
+    fun gaugesPollOnBothPages() {
+        assertEquals(listOf("NOW", "STATS"), pollCommands(true, 0))
+        assertEquals(listOf("STATS"), pollCommands(true, 1))
+        assertEquals(emptyList<String>(), pollCommands(false, 0))
     }
 }

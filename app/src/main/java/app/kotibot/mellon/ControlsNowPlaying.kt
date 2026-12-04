@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /** Page 1: the current track, transport buttons and dials. Also owns the GPU/CPU gauges. */
 internal class ControlsNowPlaying(private val context: Context, send: (String) -> Unit) {
-    /** Portrait only; [Controls] puts it above the pages. */
+    /** [Controls] places these outside the pages. */
     val gauges = SystemGaugesView(context)
     private val artist = text(MellonColors.SUBTEXT, Typeface.NORMAL)
     private val title = text(MellonColors.TEXT, Typeface.BOLD).apply {
@@ -28,7 +28,7 @@ internal class ControlsNowPlaying(private val context: Context, send: (String) -
     private val next = button(R.drawable.ic_media_next, "Next track") { send("MEDIA NEXT") }
     private val divider = View(context).apply { setBackgroundColor(MellonColors.TRACK) }
     private val dividerSpace = Space(context)
-    private var media: View? = null // the portrait group of artist, title and transport
+    private var media: View? = null // the group of artist, title and transport
     private var track = PcMessage.Track()
 
     fun show(newTrack: PcMessage.Track) {
@@ -45,44 +45,17 @@ internal class ControlsNowPlaying(private val context: Context, send: (String) -
         }
     }
 
-    /** Fills [page] for the orientation. */
-    fun arrange(page: LinearLayout, landscape: Boolean, volume: View, mic: View) {
-        page.removeAllViews()
+    /** Fills [page]; both orientations use the same page. */
+    fun arrange(page: LinearLayout, volume: View, mic: View) {
         page.orientation = LinearLayout.VERTICAL
-        page.setPadding(
-            context.dp(20), context.dp(if (landscape) 14 else 20),
-            context.dp(20), context.dp(if (landscape) 22 else 8),
-        )
-        styleText(landscape)
-        media = null
-        if (landscape) arrangeLandscape(page, volume, mic) else arrangePortrait(page, volume, mic)
-        render()
-    }
+        page.setPadding(context.dp(20), context.dp(20), context.dp(20), context.dp(8))
+        styleText()
 
-    private fun arrangeLandscape(page: LinearLayout, volume: View, mic: View) {
-        val glyph = context.dp(LANDSCAPE_GLYPH_DP).toFloat()
-        prev.setSizes(glyph)
-        val circle = context.dp(RING_DIAMETER_DP).toFloat()
-        play.setSizes(glyph, circle, MellonColors.ULTRAVIOLET, Color.WHITE)
-        next.setSizes(glyph)
-
-        page.place(title, MATCH, WRAP)
-        page.place(artist, MATCH, WRAP)
-        page.place(Space(context), MATCH, 0, 1f)
-        val controls = context.row(prev, play, next, volume, mic) { view ->
-            place(view, context.dp(SLOT_WIDTH_DP), context.dp(SLOT_HEIGHT_DP)) {
-                if (view === volume) leftMargin = context.dp(24)
-            }
-        }
-        page.place(controls, MATCH, WRAP)
-    }
-
-    private fun arrangePortrait(page: LinearLayout, volume: View, mic: View) {
         val sideGlyph = context.dp(30).toFloat()
         val playSize = context.dp(PLAY_DP)
         prev.setSizes(sideGlyph)
         play.setSizes(
-            context.dp(PORTRAIT_GLYPH_DP).toFloat(),
+            context.dp(GLYPH_DP).toFloat(),
             playSize.toFloat(),
             MellonColors.ULTRAVIOLET,
             Color.WHITE,
@@ -106,20 +79,17 @@ internal class ControlsNowPlaying(private val context: Context, send: (String) -
         page.place(dividerSpace, MATCH, 0, 1f)
         page.place(group, MATCH, WRAP)
         page.place(context.ringPair(volume, mic), MATCH, WRAP)
+        render()
     }
 
-    private fun styleText(landscape: Boolean) {
-        val align = if (landscape) Gravity.START else Gravity.CENTER_HORIZONTAL
-        title.textSize = if (landscape) 30f else 26f
-        title.gravity = align
-        artist.textSize = if (landscape) 18f else 13f
-        artist.gravity = align
-        artist.isAllCaps = !landscape
-        artist.letterSpacing = if (landscape) 0f else 0.14f
-        artist.setPadding(
-            0, context.dp(if (landscape) 8 else 0),
-            0, context.dp(if (landscape) 0 else 6),
-        )
+    private fun styleText() {
+        title.textSize = 26f
+        title.gravity = Gravity.CENTER_HORIZONTAL
+        artist.textSize = 13f
+        artist.gravity = Gravity.CENTER_HORIZONTAL
+        artist.isAllCaps = true
+        artist.letterSpacing = 0.14f
+        artist.setPadding(0, 0, 0, context.dp(6))
     }
 
     private fun render() {

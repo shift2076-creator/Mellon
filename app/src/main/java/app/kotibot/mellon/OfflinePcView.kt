@@ -44,7 +44,7 @@ internal class OfflinePcView(context: Context) : LinearLayout(context) {
         addView(subtitle, LayoutParams(WRAP, WRAP).apply { topMargin = context.dp(8) })
         val circle = context.dp(120)
         wake.compactDiameter = circle.toFloat()
-        wake.iconSize = context.dp(PORTRAIT_GLYPH_DP).toFloat()
+        wake.iconSize = context.dp(GLYPH_DP).toFloat()
         addView(wake, LayoutParams(circle, circle + context.dp(36)).apply { topMargin = context.dp(28) })
     }
 

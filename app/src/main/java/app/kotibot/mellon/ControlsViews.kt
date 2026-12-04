@@ -17,15 +17,10 @@ import kotlin.math.roundToInt
 internal const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-// Icon sizes on the dials and large buttons, dp.
-internal const val PORTRAIT_GLYPH_DP = 40f
-internal const val LANDSCAPE_GLYPH_DP = 38f
+// Icon size on the dials and large buttons, dp.
+internal const val GLYPH_DP = 40f
 
-// A dial or large button in landscape, dp.
-internal const val SLOT_WIDTH_DP = 150f
-internal const val SLOT_HEIGHT_DP = 148f
-
-// Portrait pairs: the view is bigger than its 140 dp ring, and the margins take that back.
+// Pairs: the view is bigger than its 140 dp ring, and the margins take that back.
 private const val PAIR_VIEW_DP = RING_DIAMETER_DP / 0.87f
 private const val PAIR_GAP_DP = 16f
 private const val PAIR_PAD_DP = 4f
@@ -52,7 +47,7 @@ internal fun Context.row(vararg children: View, build: LinearLayout.(View) -> Un
         children.forEach { build(it) }
     }
 
-/** The portrait bottom row of both pages: two ring-sized views, so they line up across pages. */
+/** The bottom row of both pages: two ring-sized views, so they line up across pages. */
 internal fun Context.ringPair(left: View, right: View): LinearLayout {
     val size = dp(PAIR_VIEW_DP)
     val pull = (size - dp(RING_DIAMETER_DP)) / 2

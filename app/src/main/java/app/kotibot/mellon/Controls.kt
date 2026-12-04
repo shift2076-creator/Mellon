@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.Configuration
 import android.graphics.Color
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -23,9 +24,9 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
     private val dots = PageIndicatorView(activity) { pager.go(it) }
     private val profile = PcProfile(activity)
     private val offline = OfflinePcView(activity)
+    private val side = LinearLayout(activity) // pages, dots and the offline screen
     private val root by lazy { Root() }
     private var visible = false
-    private var landscape = false
     private var trustDialog: AlertDialog? = null
 
     private val poll = object : Runnable {
@@ -37,10 +38,14 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
 
     fun build(): View {
         pages.forEach { pager.addView(it, MATCH, MATCH) }
-        root.place(pager, MATCH, 0, 1f)
-        root.place(dots, MATCH, activity.dp(24))
-        root.place(offline, MATCH, 0, 1f)
+        side.orientation = LinearLayout.VERTICAL
+        side.place(pager, MATCH, 0, 1f)
+        side.place(dots, MATCH, activity.dp(24))
+        side.place(offline, MATCH, 0, 1f)
         offline.setShown(false) // corrected to the real state once attached, below
+        volume.setIconSize(activity.dp(GLYPH_DP).toFloat())
+        nowPlaying.arrange(pages[0], volume.volume, volume.mic)
+        session.arrange(pages[1])
         arrange(activity.resources.configuration)
         return root
     }
@@ -88,32 +93,26 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
             .show()
     }
 
+    /** The gauges stay put on both pages: above them in portrait, to their left in landscape. */
     private fun arrange(configuration: Configuration) {
-        landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        arrangeGauges()
-        volume.setIconSize(
-            activity.dp(if (landscape) LANDSCAPE_GLYPH_DP else PORTRAIT_GLYPH_DP).toFloat(),
-        )
-        nowPlaying.arrange(pages[0], landscape, volume.volume, volume.mic)
-        session.arrange(pages[1], landscape)
-    }
-
-    /** In portrait the gauges sit above the pager, so they stay put on both pages. */
-    private fun arrangeGauges() {
-        root.removeView(nowPlaying.gauges)
-        if (landscape) return
-        val params = LinearLayout.LayoutParams(MATCH, WRAP)
-        params.topMargin = activity.dp(30)
-        root.addView(nowPlaying.gauges, 0, params)
+        if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            root.orientation = LinearLayout.HORIZONTAL
+            root.place(nowPlaying.gauges, 0, WRAP, 1f) { gravity = Gravity.CENTER_VERTICAL }
+            root.place(side, 0, MATCH, 1f)
+        } else {
+            root.orientation = LinearLayout.VERTICAL
+            root.place(nowPlaying.gauges, MATCH, WRAP) { topMargin = activity.dp(30) }
+            root.place(side, MATCH, 0, 1f)
+        }
     }
 
     private fun requestUpdates() {
-        pollCommands(visible, pager.page, landscape).forEach(ControlsLink::send)
+        pollCommands(visible, pager.page).forEach(ControlsLink::send)
     }
 
     private fun updatePolling() {
         pager.removeCallbacks(poll)
-        if (pollCommands(visible, pager.page, landscape).isNotEmpty()) pager.post(poll)
+        if (pollCommands(visible, pager.page).isNotEmpty()) pager.post(poll)
     }
 
     private fun hideBars() {
@@ -126,7 +125,6 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
     /** Forwards the window events that only a View receives. */
     private inner class Root : LinearLayout(activity) {
         init {
-            orientation = VERTICAL
             setBackgroundColor(Color.BLACK)
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
@@ -163,7 +161,6 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
         override fun onConfigurationChanged(newConfig: Configuration) {
             super.onConfigurationChanged(newConfig)
             arrange(newConfig)
-            updatePolling()
         }
     }
 

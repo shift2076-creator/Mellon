@@ -127,15 +127,12 @@ private fun parseLevels(f: List<String>): PcMessage.Levels? {
     return PcMessage.Levels(volume, f[2] == "1", mic, f[4] == "1")
 }
 
-/**
- * What to poll for. Track info is only on page 1; the gauges show on both pages, but
- * only in portrait.
- */
-internal fun pollCommands(visible: Boolean, page: Int, landscape: Boolean): List<String> =
+/** What to poll for. Track info is only on page 1; the gauges show on both pages. */
+internal fun pollCommands(visible: Boolean, page: Int): List<String> =
     buildList {
         if (!visible) return@buildList
         if (page == 0) add("NOW")
-        if (!landscape) add("STATS")
+        add("STATS")
     }
 
 /** Limits how often a dragged dial sends; the final value always goes through. */

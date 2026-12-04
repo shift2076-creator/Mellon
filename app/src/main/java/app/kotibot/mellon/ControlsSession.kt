@@ -2,7 +2,6 @@ package app.kotibot.mellon
 
 import android.app.AlertDialog
 import android.content.Context
-import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.Space
 import androidx.annotation.DrawableRes
@@ -18,20 +17,16 @@ internal class ControlsSession(private val context: Context, private val send: (
 
     /**
      * Fills [page]: three small buttons over two large ones. The large pair sits where
-     * page 1 has its dials (portrait) and is the same size.
+     * page 1 has its dials and is the same size.
      */
-    fun arrange(page: LinearLayout, landscape: Boolean) {
-        page.removeAllViews()
+    fun arrange(page: LinearLayout) {
         page.orientation = LinearLayout.VERTICAL
-        page.setPadding(
-            context.dp(20), context.dp(if (landscape) 12 else 20),
-            context.dp(20), context.dp(if (landscape) 4 else 8),
-        )
+        page.setPadding(context.dp(20), context.dp(20), context.dp(20), context.dp(8))
 
-        val glyph = context.dp(if (landscape) LANDSCAPE_GLYPH_DP else PORTRAIT_GLYPH_DP).toFloat()
+        val glyph = context.dp(GLYPH_DP).toFloat()
         listOf(shutDown, lock, logOff, restart, sleep).forEach { it.iconSize = glyph }
 
-        val circle = context.dp(if (landscape) 140 else 91)
+        val circle = context.dp(91)
         val compact = listOf(shutDown, lock, logOff)
         compact.forEach { it.compactDiameter = circle.toFloat() }
         val small = context.row(*compact.toTypedArray()) { view ->
@@ -40,20 +35,9 @@ internal class ControlsSession(private val context: Context, private val send: (
             }
         }
 
-        val large = if (landscape) {
-            LinearLayout(context).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                listOf(restart, sleep).forEach {
-                    place(it, context.dp(SLOT_WIDTH_DP), context.dp(SLOT_HEIGHT_DP))
-                }
-            }
-        } else {
-            context.ringPair(restart, sleep)
-        }
-
         page.place(Space(context), MATCH, 0, 1f)
         page.place(small, MATCH, WRAP)
-        page.place(large, MATCH, WRAP)
+        page.place(context.ringPair(restart, sleep), MATCH, WRAP)
     }
 
     private fun button(
