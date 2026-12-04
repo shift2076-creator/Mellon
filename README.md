@@ -10,6 +10,7 @@ phone app (Keystore + fingerprint) <- adb forward -> mellond (virtual U2F key vi
 - `mellond.py`: stdlib daemon. Env: `MELLON_PORT` (default 8765), `MELLON_DEBUG=1`, `MELLON_CTAP2=1` (WebAuthn, off by default; see below).
 - `app/`: native Kotlin Android app (`app.kotibot.mellon`, Android 15+). One Keystore key per credential; a fresh strong fingerprint per signature.
 - Gradle project at the repo root; open it in Android Studio or build from the command line (below). Icons marked in their XML are Font Awesome Free (CC BY 4.0).
+- `mellon-status.py` and `plasmoid/`: a KDE Plasma 6 tray widget showing whether Mellon is ready (below).
 - `systemd/`: units to run the daemon and the adb forward at boot.
 
 Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default, so no PIN and no LUKS unlock; WebAuthn for websites is opt-in (below).
@@ -100,6 +101,24 @@ systemctl --user daemon-reload && systemctl --user enable --now mellon-ctl
 With more than one Android device attached, `adb` cannot choose one and the forwards fail. Pin the phone: find its serial with `adb devices`, put `ANDROID_SERIAL=<serial>` in `~/.config/mellon/forward.env` (kept out of the repo), then `systemctl --user restart mellon-forward`. The wallet helper reads the same file. Errors: `journalctl --user -u mellon-forward`.
 
 The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`, reinstall it and `sudo systemctl restart mellond`.
+
+## Tray widget (KDE Plasma 6)
+
+An icon in the system tray that says whether `sudo` will reach the phone, and why not if it will not: **ready**, **needs attention** (triangle badge), **no phone** (struck through) or **service problem** (cross badge). The popup lists the phone, the app, `mellond`, the forward and, where installed, the controls, wallet and `mellon-sudo-agent` services. Buttons: show Mellon on the phone (wakes the screen; it cannot unlock it), unlock the wallet, open a server shell (one per `Host` name in `~/.ssh/mellon-sudo.conf`, if present), restart services, view the log, settings (notifications, check interval).
+
+```sh
+install -Dm 755 mellon-status.py ~/.local/libexec/mellon-status.py
+kpackagetool6 --type Plasma/Applet --install plasmoid/app.kotibot.mellon.tray   # later: --upgrade
+systemctl --user restart plasma-plasmashell
+```
+
+If the icon does not appear, enable **Mellon** in the system tray settings. Remove: `kpackagetool6 --type Plasma/Applet --remove app.kotibot.mellon.tray`, delete `~/.local/libexec/mellon-status.py`, restart `plasma-plasmashell`.
+
+- Checking never asks the phone for anything: it reads `systemctl`, `adb devices`, `dumpsys` over `adb`, the agent's key list and the wallet's locked flag. `adb` is only called while `mellon-forward` is up.
+- "Service running" for the controls means the service is up, not that the phone and PC have finished their handshake.
+- **Restart services** restarts the user services (the wallet watcher may then ask for your fingerprint if the wallet is locked). It touches `mellond` only when that is down, which brings up a permission prompt.
+- The icon is a convenience. Software running as you could imitate it, so it proves nothing about security.
+- Not shown yet: "waiting for fingerprint" (needs `mellond` to report it).
 
 ## Troubleshooting
 
