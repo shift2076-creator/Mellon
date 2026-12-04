@@ -1,4 +1,4 @@
-import importlib.util, os
+import importlib.util, json, os, re
 
 import pytest
 
@@ -152,3 +152,20 @@ def test_adb_is_the_one_the_forward_unit_uses(tmp_path, monkeypatch):
     own.write_text("")
     own.chmod(0o755)
     assert st.adb_path() == str(own)
+
+
+def test_widget_and_helper_agree():
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "plasmoid", "app.kotibot.mellon.tray")
+    with open(os.path.join(base, "metadata.json")) as f:
+        meta = json.load(f)
+    assert meta["KPlugin"]["Id"] == os.path.basename(base)
+    assert meta["X-Plasma-API-Minimum-Version"] == "6.0"
+    assert meta["X-Plasma-NotificationAreaCategory"]
+    with open(os.path.join(base, "contents", "ui", "main.qml")) as f:
+        qml = f.read()
+    sent = {c.split()[0] for c in re.findall(r'root\.act\("([^"]+)"', qml)}
+    assert sent == {"show-app", "unlock-wallet", "restart", "log", "open-ssh"}
+    assert all(f'"{c}"' in open(spec.origin).read() for c in sent)
+    for state in st.NOTES:
+        assert os.path.exists(os.path.join(base, "contents", "icons", f"badge-{state}.svg"))

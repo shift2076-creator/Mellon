@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Id": "app.kotibot.mellon.tray",
+        "Name": "Mellon",
+        "Description": "State of the Mellon phone key, and a few fixed actions",
+        "Icon": "fingerprint",
+        "Category": "System Information",
+        "EnabledByDefault": true,
+        "Version": "0.1"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "SystemServices"
+}
