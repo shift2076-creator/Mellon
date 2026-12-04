@@ -1,6 +1,8 @@
 package app.kotibot.mellon
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControlsLayoutLogicTest {
@@ -20,5 +22,18 @@ class ControlsLayoutLogicTest {
         assertEquals(listOf("NOW", "STATS"), pollCommands(true, 0))
         assertEquals(listOf("STATS"), pollCommands(true, 1))
         assertEquals(emptyList<String>(), pollCommands(false, 0))
+    }
+
+    @Test
+    fun pagesSwipeAlongTheirAxisOnly() {
+        assertTrue(isPageDrag(30f, 5f, false, 10))
+        assertFalse(isPageDrag(5f, 30f, false, 10))
+        assertTrue(isPageDrag(5f, -30f, true, 10))
+        assertFalse(isPageDrag(30f, 5f, true, 10))
+        assertEquals(1, swipeStep(-50f, 0f, false, 10))
+        assertEquals(1, swipeStep(0f, -50f, true, 10))
+        assertEquals(-1, swipeStep(0f, 50f, true, 10))
+        assertEquals(0, swipeStep(50f, 0f, true, 10))
+        assertEquals(0, swipeStep(0f, 40f, true, 10))
     }
 }

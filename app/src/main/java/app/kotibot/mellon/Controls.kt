@@ -93,9 +93,12 @@ internal class Controls(private val activity: Activity) : ControlsLink.Listener 
             .show()
     }
 
-    /** The gauges stay put on both pages: above them in portrait, to their left in landscape. */
+    /** The gauges stay put on both pages: above them in portrait, to their left in landscape,
+     * where the pages swipe up and down. */
     private fun arrange(configuration: Configuration) {
-        if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        pager.vertical = landscape
+        if (landscape) {
             root.orientation = LinearLayout.HORIZONTAL
             root.place(nowPlaying.gauges, 0, WRAP, 1f) { gravity = Gravity.CENTER_VERTICAL }
             root.place(side, 0, MATCH, 1f)

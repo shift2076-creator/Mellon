@@ -60,7 +60,27 @@ internal fun Context.ringPair(left: View, right: View): LinearLayout {
     }
 }
 
-/** Full-width pages side by side; swipe or call [go]. Dial drags are left to the dials. */
+/** Whether a finger moved ([dx], [dy]) is swiping along the paging axis rather than across it. */
+internal fun isPageDrag(dx: Float, dy: Float, vertical: Boolean, slop: Int): Boolean {
+    val along = abs(if (vertical) dy else dx)
+    val across = abs(if (vertical) dx else dy)
+    return along > slop && along > 1.5f * across
+}
+
+/** Pages to move when a swipe ends: 1 for left or up, -1 for right or down, 0 if too short. */
+internal fun swipeStep(dx: Float, dy: Float, vertical: Boolean, slop: Int): Int {
+    val along = if (vertical) dy else dx
+    return when {
+        abs(along) <= 4 * slop -> 0
+        along < 0 -> 1
+        else -> -1
+    }
+}
+
+/**
+ * Full-size pages side by side, or stacked when [vertical]; swipe or call [go]. Dial drags
+ * are left to the dials.
+ */
 @SuppressLint("ViewConstructor") // created in code only
 internal class Pager(context: Context, private val onPage: (Int) -> Unit) : FrameLayout(context) {
     var page = 0
@@ -69,22 +89,37 @@ internal class Pager(context: Context, private val onPage: (Int) -> Unit) : Fram
     private var downX = 0f
     private var downY = 0f
 
+    /** Swipe up and down instead of left and right. */
+    var vertical = false
+        set(value) {
+            field = value
+            snap(width, height)
+        }
+
     fun go(target: Int) {
         val next = target.coerceIn(0, childCount - 1)
         val changed = next != page
         page = next
         for (i in 0 until childCount) {
-            getChildAt(i).animate().translationX((i - page) * width.toFloat()).setDuration(220)
+            val move = getChildAt(i).animate().setDuration(220)
+            if (vertical) move.translationY((i - page) * height.toFloat())
+            else move.translationX((i - page) * width.toFloat())
         }
         if (changed) onPage(page)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
         super.onSizeChanged(w, h, oldW, oldH)
+        snap(w, h)
+    }
+
+    /** Puts every page in its place at once, for a pager of [w] by [h]. */
+    private fun snap(w: Int, h: Int) {
         for (i in 0 until childCount) {
             getChildAt(i).run {
                 animate().cancel()
-                translationX = (i - page) * w.toFloat()
+                translationX = if (vertical) 0f else (i - page) * w.toFloat()
+                translationY = if (vertical) (i - page) * h.toFloat() else 0f
             }
         }
     }
@@ -96,8 +131,7 @@ internal class Pager(context: Context, private val onPage: (Int) -> Unit) : Fram
                 downY = event.y
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = abs(event.x - downX)
-                return dx > slop && dx > 1.5f * abs(event.y - downY)
+                return isPageDrag(event.x - downX, event.y - downY, vertical, slop)
             }
         }
         return false
@@ -111,9 +145,8 @@ internal class Pager(context: Context, private val onPage: (Int) -> Unit) : Fram
                 downY = event.y
             }
             MotionEvent.ACTION_UP -> {
-                val dx = event.x - downX
-                if (abs(dx) > 4 * slop) go(if (dx < 0) page + 1 else page - 1)
-                else performClick()
+                val step = swipeStep(event.x - downX, event.y - downY, vertical, slop)
+                if (step != 0) go(page + step) else performClick()
             }
         }
         return true
