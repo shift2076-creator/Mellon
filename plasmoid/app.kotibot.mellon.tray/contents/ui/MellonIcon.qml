@@ -11,8 +11,17 @@ Item {
         anchors.fill: parent
         source: Qt.resolvedUrl("../icons/mark.svg")
         isMask: true
-        color: Kirigami.Theme.textColor
-        opacity: icon.health === "ready" || icon.health === "attention" || icon.health === "fault" ? 1 : 0.45
+        color: icon.health === "waiting" ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+        opacity: ["ready", "attention", "fault", "waiting"].indexOf(icon.health) >= 0 ? 1 : 0.45
+
+        // Pulses while a finger is wanted.
+        SequentialAnimation on scale {
+            running: icon.health === "waiting"
+            loops: Animation.Infinite
+            alwaysRunToEnd: true
+            NumberAnimation { to: 0.75; duration: 450 }
+            NumberAnimation { to: 1; duration: 450 }
+        }
     }
     Kirigami.Icon {
         anchors.fill: parent

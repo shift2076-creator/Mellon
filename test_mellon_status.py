@@ -191,3 +191,21 @@ def test_tray_mark_is_a_single_colour_icon_with_its_licence():
     assert svg.count("<path ") == 1 and "Phosphor" in svg
     with open(os.path.join(icons, "LICENSE.phosphor")) as f:
         assert "Copyright (c) 2023 Phosphor Icons" in f.read()
+
+
+def test_waiting_needs_a_recently_touched_file(tmp_path):
+    path = tmp_path / "waiting"
+    assert not st.is_waiting(path)
+    path.touch()
+    assert st.is_waiting(path)
+    old = os.stat(path).st_mtime - st.WAITING_FRESH - 1
+    os.utime(path, (old, old))
+    assert not st.is_waiting(path)
+
+
+def test_watch_returns_on_a_change_or_at_the_limit():
+    ticks = iter(range(100))
+    seen = iter([False, False, True])
+    assert st.watch_waiting(False, read=lambda: next(seen), sleep=lambda s: None, clock=lambda: next(ticks))
+    assert not st.watch_waiting(False, limit=3, read=lambda: False, sleep=lambda s: None,
+                                clock=lambda: next(ticks))

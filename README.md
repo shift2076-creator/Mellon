@@ -120,7 +120,7 @@ If the icon does not appear, enable **Mellon** in the system tray settings. Remo
 - **Restart services** restarts the user services (the wallet watcher may then ask for your fingerprint if the wallet is locked). It touches `mellond` only when that is down, which brings up a permission prompt.
 - The tray icon is the `fingerprint` glyph from [Phosphor Icons](https://github.com/phosphor-icons/core) (MIT; licence beside it in `plasmoid/`). The popup shows the app's own mark.
 - The icon is a convenience. Software running as you could imitate it, so it proves nothing about security.
-- Not shown yet: "waiting for fingerprint" (needs `mellond` to report it).
+- **Waiting for fingerprint** (the icon pulses in the highlight colour) covers sign-in and register requests, such as `sudo`; wallet unlock is not included. It needs the current `mellond` and `RuntimeDirectory=mellon` in its unit. `mellond` touches the empty file `/run/mellon/waiting`, which any local user can see, and the tray keeps one sleeping helper process watching it.
 
 ## Troubleshooting
 

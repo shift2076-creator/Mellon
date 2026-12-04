@@ -17,6 +17,11 @@ PlasmoidItem {
     })
     property var info: silent
     property string busy: ""
+    property bool waiting: false
+    property string watching: ""
+    readonly property string health: waiting ? "waiting" : info.state
+    readonly property string shownTitle: waiting ? i18n("Waiting for fingerprint") : info.title
+    readonly property string shownSubtitle: waiting ? i18n("Touch the sensor on the phone") : info.subtitle
 
     function aliasOk(name) {
         return /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name)
@@ -34,6 +39,12 @@ PlasmoidItem {
         if (Plasmoid.configuration.notify && before === "ready"
                 && /^(attention|nophone|fault)$/.test(next.state))
             runner.connectSource(helper + "notify " + next.state)
+    }
+    // The helper returns only when the answer changes (or after a minute), so this is
+    // one sleeping process, not frequent polling.
+    function watch() {
+        watching = helper + "watch-waiting " + (waiting ? 1 : 0)
+        runner.connectSource(watching)
     }
     function parse(text) {
         try {
@@ -54,7 +65,13 @@ PlasmoidItem {
         connectedSources: []
         onNewData: (source, data) => {
             disconnectSource(source)
-            if (source === root.helper + "status") {
+            if (source === root.watching) {
+                const answer = String(data["stdout"]).trim()
+                const ok = answer === "0" || answer === "1"
+                root.waiting = answer === "1"
+                rewatch.interval = ok ? 100 : 30000  // back off if the helper is missing or old
+                rewatch.start()
+            } else if (source === root.helper + "status") {
                 root.show(root.parse(data["stdout"]))
             } else if (source.indexOf(root.helper + "notify ") !== 0) {
                 root.busy = ""
@@ -62,6 +79,12 @@ PlasmoidItem {
             }
         }
     }
+
+    Timer {
+        id: rewatch
+        onTriggered: root.watch()
+    }
+    Component.onCompleted: watch()
 
     Timer {
         interval: Math.max(5, Plasmoid.configuration.interval) * 1000
@@ -72,10 +95,10 @@ PlasmoidItem {
     }
     onExpandedChanged: if (expanded) refresh()
 
-    Plasmoid.status: info.state === "attention" || info.state === "fault"
+    Plasmoid.status: health === "waiting" || health === "attention" || health === "fault"
         ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
-    toolTipMainText: "Mellon: " + info.title
-    toolTipSubText: info.subtitle
+    toolTipMainText: "Mellon: " + shownTitle
+    toolTipSubText: shownSubtitle
 
     compactRepresentation: MouseArea {
         Accessible.name: root.toolTipMainText
@@ -84,7 +107,7 @@ PlasmoidItem {
 
         MellonIcon {
             anchors.fill: parent
-            health: root.info.state
+            health: root.health
         }
     }
 
@@ -120,13 +143,13 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         level: 3
                         wrapMode: Text.Wrap
-                        text: root.info.title
+                        text: root.shownTitle
                     }
                     PC3.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         opacity: 0.75
-                        text: root.info.subtitle
+                        text: root.shownSubtitle
                     }
                 }
             }

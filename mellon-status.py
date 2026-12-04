@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Status and fixed actions for the Mellon tray widget.
-status | show-app | unlock-wallet | restart | log | ssh ALIAS | open-ssh ALIAS | notify STATE"""
-import json, os, re, shutil, subprocess, sys
+status | watch-waiting 0|1 | show-app | unlock-wallet | restart | log | ssh ALIAS | open-ssh ALIAS |
+notify STATE"""
+import json, os, re, shutil, subprocess, sys, time
 
 APP = "app.kotibot.mellon"
 SYSTEM_UNIT = "mellond"
@@ -11,6 +12,8 @@ FORWARD_ENV = os.path.join(HOME, ".config/mellon/forward.env")  # shared with me
 WALLET_CONFIG = os.path.join(HOME, ".config/mellon/wallet.json")
 WALLET_HELPER = os.path.join(HOME, ".local/libexec/mellon-wallet.py")
 SERVER_CONF = os.path.join(HOME, ".ssh/mellon-sudo.conf")
+WAITING_FILE = "/run/mellon/waiting"  # touched by mellond while the phone asks for a finger
+WAITING_FRESH = 3  # seconds: hosts that give up stop asking and leave the file behind
 ALIAS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 NOTES = {
     "attention": ("Mellon needs attention", "Open the tray icon to see why."),
@@ -224,6 +227,23 @@ def status() -> dict:
     return evaluate(probe(), server_aliases(), os.path.exists(WALLET_CONFIG))
 
 
+def is_waiting(path=WAITING_FILE) -> bool:
+    try:
+        return time.time() - os.stat(path).st_mtime < WAITING_FRESH
+    except OSError:
+        return False
+
+
+def watch_waiting(last: bool, limit=60, read=is_waiting, sleep=time.sleep, clock=time.monotonic) -> bool:
+    """Returns once waiting differs from last, or after limit seconds."""
+    end = clock() + limit
+    while True:
+        now = read()
+        if now != last or clock() >= end:
+            return now
+        sleep(0.5)
+
+
 def notify(summary: str, body: str):
     run(["busctl", "--user", "call", "org.freedesktop.Notifications",
          "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
@@ -298,6 +318,8 @@ def main(argv):
     plain = {"show-app": show_app, "unlock-wallet": unlock_wallet, "restart": restart}
     if command == "status" and not rest:
         print(json.dumps(status()))
+    elif command == "watch-waiting" and rest in (["0"], ["1"]):
+        print(int(watch_waiting(rest == ["1"])))
     elif command in plain and not rest:
         plain[command]()
     elif command == "log" and not rest:
