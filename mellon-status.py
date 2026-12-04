@@ -77,7 +77,8 @@ def parse_devices(text: str, serial=None):
     return next(iter(found.values()), None)
 
 
-PHONE_QUERY = ("dumpsys activity activities | grep -m1 topResumedActivity=; "
+# With the screen off the dump has no topResumedActivity line, only ResumedActivity.
+PHONE_QUERY = ("dumpsys activity activities | grep -m1 -E '^ *(topResumedActivity=|ResumedActivity:)'; "
                "dumpsys power | grep -m1 mWakefulness=; "
                "dumpsys battery | grep -E 'AC powered|USB powered|level:'")
 
@@ -85,7 +86,8 @@ PHONE_QUERY = ("dumpsys activity activities | grep -m1 topResumedActivity=; "
 def parse_phone(text: str) -> dict:
     battery = re.search(r"^\s*level: (\d+)", text, re.M)
     return {
-        "foreground": bool(re.search(r"topResumedActivity=.* " + re.escape(APP) + "/", text)),
+        "foreground": bool(re.search(r"^ *(topResumedActivity=|ResumedActivity:).* " + re.escape(APP) + "/",
+                                     text, re.M)),
         "awake": "mWakefulness=Awake" in text,
         "charging": bool(re.search(r"(AC|USB) powered: true", text)),
         "battery": int(battery.group(1)) if battery else None,
@@ -158,7 +160,7 @@ def evaluate(found: dict, servers=(), wallet_enrolled=False) -> dict:
         else:
             row(ident, name, "ok", ok_detail)
 
-    app_up = bool(phone and phone["foreground"] and phone["awake"])
+    app_up = bool(phone and phone["foreground"])
     if units.get("mellon-forward") != "active":
         row("phone", "Phone", "off", "Unknown while mellon-forward is down")
     elif device == "device":
@@ -177,12 +179,10 @@ def evaluate(found: dict, servers=(), wallet_enrolled=False) -> dict:
         row("app", "Mellon app", "off", "Waiting for the phone")
     elif phone is None:
         row("app", "Mellon app", "warn", "The phone did not answer")
-    elif not phone["awake"]:
-        row("app", "Mellon app", "warn", "Phone screen is off")
     elif not phone["foreground"]:
         row("app", "Mellon app", "warn", "Not on screen")
     else:
-        row("app", "Mellon app", "ok", "On screen")
+        row("app", "Mellon app", "ok", "On screen" if phone["awake"] else "Ready, screen off")
 
     service("key", "Security key", SYSTEM_UNIT, "mellond running", needs_app=False)
     service("forward", "USB forward", "mellon-forward", "Running", needs_app=False)

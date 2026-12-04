@@ -41,7 +41,13 @@ def test_wallet_unlock_offered_only_when_it_can_work():
     assert not st.evaluate(found(wallet=True, phone=away), wallet_enrolled=True)["canUnlock"]
 
 
-@pytest.mark.parametrize("phone", [{**PHONE, "foreground": False}, {**PHONE, "awake": False}, None])
+def test_a_dark_screen_is_still_ready():
+    r = st.evaluate(found(wallet=True, phone={**PHONE, "awake": False}), wallet_enrolled=True)
+    assert r["state"] == "ready" and r["canUnlock"]
+    assert {x["id"]: x["detail"] for x in r["rows"]}["app"] == "Ready, screen off"
+
+
+@pytest.mark.parametrize("phone", [{**PHONE, "foreground": False}, None])
 def test_app_not_usable(phone):
     r = st.evaluate(found(phone=phone))
     assert r["state"] == "attention" and rows(r)["app"] == "warn"
@@ -85,6 +91,11 @@ def test_parsers():
     assert st.parse_phone(DUMP) == PHONE
     other = DUMP.replace("app.kotibot.mellon/", "com.android.launcher3/")
     assert not st.parse_phone(other)["foreground"]
+    # As reported by the Pixel XL with the screen off.
+    dozing = ("  ResumedActivity: ActivityRecord{238521105 u0 app.kotibot.mellon/.MainActivity t121}\n"
+              "  mWakefulness=Dozing\n")
+    parsed = st.parse_phone(dozing)
+    assert parsed["foreground"] and not parsed["awake"]
 
 
 def test_probe_leaves_adb_alone_while_the_forward_is_down():

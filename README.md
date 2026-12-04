@@ -135,6 +135,5 @@ If the icon does not appear, enable **Mellon** in the system tray settings. Remo
 - Unlocked bootloader means nothing attests the OS: "device present + fingerprint", not attested hardware.
 - Transport is adb over USB; Mellon must be the app on screen, even while the screen is off.
 - Any request reaching the phone can light the screen and show Mellon over the lock screen until the prompt ends.
-- The tray widget still reports a dark screen as needing attention.
 
 Tests: `python3 -m pytest`
