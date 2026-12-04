@@ -103,6 +103,12 @@ With more than one Android device attached, `adb` cannot choose one and the forw
 
 The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`, reinstall it and `sudo systemctl restart mellond`.
 
+## Lock screen (KDE Plasma 6)
+
+After registering the phone (above): `sudo python3 mellon-lockscreen.py enable`. It adds `pam_u2f` to `/etc/pam.d/kde-fingerprint`, the lock screen's own fingerprint slot, so the phone is asked without pressing anything and the password box keeps working. `disable` removes it.
+
+The phone may be asked whenever the lock screen is showing, including right after locking. A USB or built-in fingerprint reader stays configured behind the phone.
+
 ## Tray widget (KDE Plasma 6)
 
 A fingerprint icon in the system tray that says whether `sudo` will reach the phone, and why not if it will not: **ready**, **needs attention** (triangle badge), **no phone** (struck through) or **service problem** (cross badge). The popup lists the phone, the app, `mellond`, the forward and, where installed, the controls, wallet and `mellon-sudo-agent` services. Buttons: show Mellon on the phone (wakes the screen; it cannot unlock it), unlock the wallet, open a server shell (one per `Host` name in `~/.ssh/mellon-sudo.conf`, if present), restart services, view the log, settings (notifications, check interval).
