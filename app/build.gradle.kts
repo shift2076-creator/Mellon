@@ -24,9 +24,9 @@ android {
             // Not debuggable. Signed with this machine's debug key so it updates an
             // installed build and keeps its keys; published builds need their own key.
             signingConfig = signingConfigs.getByName("debug")
+            // Off: the optimised build kept crashing on the phone.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
