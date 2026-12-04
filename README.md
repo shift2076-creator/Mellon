@@ -107,6 +107,8 @@ The units use ports 8766 (key) and 8767 (controls). After updating `mellond.py`,
 
 After registering the phone (above): `sudo python3 mellon-lockscreen.py enable`. It adds `pam_u2f` to `/etc/pam.d/kde-fingerprint`, the lock screen's own fingerprint slot, so the phone is asked without pressing anything and the password box keeps working. `disable` removes it.
 
+Login screen: `sudo python3 mellon-lockscreen.py enable --login`, then press Enter on the empty password box. A typed password also asks the phone first. This enables lingering so the phone connection starts at boot; the wallet still needs its own unlock afterwards. While enabled, `/etc/pam.d/plasmalogin` overrides the system's file.
+
 The phone may be asked whenever the lock screen is showing, including right after locking. A USB or built-in fingerprint reader stays configured behind the phone.
 
 ## Tray widget (KDE Plasma 6)
