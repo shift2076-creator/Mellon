@@ -66,6 +66,7 @@ class MainActivity : Activity() {
         apduSocket.attach(apdus)
         walletSocket.attach(wallet)
         ControlsLink.start(this) // does nothing more if already serving
+        if (savedInstanceState == null) askToBeHome(prefs)
     }
 
     override fun onResume() {

@@ -23,7 +23,7 @@ Status: works on Pixel XL / LineageOS 22.2 + Fedora 44 (Aurora). U2F by default,
    The prompt says **Register a new key** or **Sign in**. If it says Register when you did not ask to add a key, cancel it.
 2. Open the app and keep it in the foreground. Reopen it after every reinstall.
    The screen may be off or locked: a request turns it on and shows the fingerprint prompt over the lock screen, and your finger approves it without unlocking the phone. The lock screen returns when the prompt ends, or after 60 s unanswered. While the phone is locked, Mellon's own screen ignores touches. A dialog that was already open when the phone locked is not covered by that.
-   Optional, for a phone dedicated to Mellon: choose Mellon as the home app (Android Settings > Apps > Default apps > Home app) so it opens after a restart, once the phone is unlocked. Settings stays reachable from the notification shade. To undo, choose the previous home app there; with adb: `adb shell am start -a android.settings.HOME_SETTINGS`.
+   On first launch Mellon asks to be the home app, so it opens after a restart, once the phone is unlocked; decline if the phone is not dedicated to it. It can also be set under Android Settings > Apps > Default apps > Home app. Settings stays reachable from the notification shade. To undo, choose the previous home app there; with adb: `adb shell am start -a android.settings.HOME_SETTINGS`.
    While the fingerprint prompt is open the app icon glows large above it (dim and pulsing while it waits, a full flare when the
    finger is accepted, a short flicker on cancel or error). The system dialog itself cannot be restyled, so `AuthArchView.kt` draws this in the
    app's own window behind it.
