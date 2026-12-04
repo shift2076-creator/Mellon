@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- To turn the screen on for a fingerprint prompt. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Only for the Wake-on-LAN broadcast; everything else on this app uses adb-only local sockets. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
