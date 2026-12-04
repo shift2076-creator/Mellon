@@ -22,6 +22,7 @@ import java.security.spec.RSAKeyGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
@@ -135,15 +136,18 @@ internal class WalletUnlockServer(
     private fun fingerprint(cipher: Cipher, code: String): Cipher {
         val finished = CountDownLatch(1)
         val cancel = CancellationSignal()
-        var unlocked: Cipher? = null
-        var reason = "timed out"
+        // Written on the UI thread (the biometric callback), read on this one after the
+        // await below: atomic references so a result set just before a timeout is still
+        // visible here, instead of relying on unsynchronized plain variables.
+        val unlocked = AtomicReference<Cipher?>(null)
+        val reason = AtomicReference("timed out")
         activity.runOnUiThread {
             screen.open(cancel, expire = { cancel.cancel() }) {
                 arch.show()
                 activity.vibratePrompt()
                 chirpPrompt()
                 fun refuse(why: CharSequence) {
-                    reason = why.toString()
+                    reason.set(why.toString())
                     arch.fail()
                     screen.done(cancel, accepted = false)
                     finished.countDown()
@@ -157,7 +161,7 @@ internal class WalletUnlockServer(
                     .authenticate(BiometricPrompt.CryptoObject(cipher), cancel, activity.mainExecutor,
                         object : BiometricPrompt.AuthenticationCallback() {
                             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                                unlocked = result.cryptoObject?.cipher
+                                unlocked.set(result.cryptoObject?.cipher)
                                 arch.flare()
                                 screen.done(cancel, accepted = true)
                                 finished.countDown()
@@ -175,7 +179,7 @@ internal class WalletUnlockServer(
                 screen.done(cancel, accepted = false)
             }
         }
-        return unlocked ?: throw IllegalStateException(reason)
+        return unlocked.get() ?: throw IllegalStateException(reason.get())
     }
 
     // MGF1 stays SHA-1: it is what Android Keystore authorises by default.
